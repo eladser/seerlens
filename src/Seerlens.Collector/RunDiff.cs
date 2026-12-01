@@ -81,6 +81,8 @@ public static class RunDiff
 
     public static DiffResponse Compare(TraceDetail a, TraceDetail b)
     {
+        a = Patch(a);
+        b = Patch(b);
         var sa = Order(a);
         var sb = Order(b);
         var truncated = sa.Count > MaxSteps || sb.Count > MaxSteps;
@@ -105,6 +107,27 @@ public static class RunDiff
         }
 
         return new DiffResponse(a.Trace, b.Trace, Totals(a, sa), Totals(b, sb), Tools(ca), Tools(cb), truncated, rows);
+    }
+
+    // Claude Code puts a failed tool's error, and the note on a rejected call, on a child span of
+    // the tool step. Done at read time so a child and parent that arrived in different batches still meet.
+    public static TraceDetail Patch(TraceDetail d)
+    {
+        var tools = new HashSet<string>(d.Spans.Where(s => s.Kind == "tool").Select(s => s.Id));
+        var kids = d.Spans
+            .Where(s => s.Kind == "other" && s.ParentId is not null && tools.Contains(s.ParentId))
+            .OrderBy(s => s.StartedAt)
+            .ToLookup(s => s.ParentId!);
+        if (kids.Count == 0) return d;
+
+        var spans = d.Spans.Select(s =>
+        {
+            if (s.Kind != "tool" || !kids.Contains(s.Id)) return s;
+            var err = s.Error ?? kids[s.Id].Select(k => k.Error).FirstOrDefault(e => e is not null);
+            var done = s.CompletionText ?? kids[s.Id].Select(k => k.CompletionText).FirstOrDefault(c => c is not null);
+            return s with { Error = err, CompletionText = done };
+        }).ToList();
+        return d with { Spans = spans };
     }
 
     public static bool IsStep(SpanRow s) => s.Kind is "llm" or "tool" or "mcp";

@@ -45,7 +45,7 @@ public record OtlpStatus(int Code, string? Message);
 // without the Seerlens SDK.
 public static class Otlp
 {
-    record Mapped(IngestSpan Span, string? System);
+    record Mapped(IngestSpan Span, string? System, string? Session = null, string? Name = null);
 
     public static List<IngestTrace> ToTraces(OtlpRequest req)
     {
@@ -62,19 +62,22 @@ public static class Otlp
 
             var spans = items.Select(m => m.Span).ToList();
             var root = group.FirstOrDefault(s => string.IsNullOrEmpty(s.ParentSpanId));
+            var rootItem = items.FirstOrDefault(m => m.Span.ParentId is null);
             var llm = items.FirstOrDefault(m => m.Span.Kind == "llm");
             var start = spans.Min(s => s.StartedAt);
             var end = spans.Max(s => s.StartedAt + (long)s.DurationMs);
 
             traces.Add(new IngestTrace(
                 group.Key,
-                root?.Name ?? spans[0].Name,
+                rootItem?.Name ?? root?.Name ?? spans[0].Name,
                 start,
                 end - start,
                 llm?.System ?? Provider(llm?.Span.Model),
                 llm?.Span.Model,
                 spans.Any(s => s.Error is not null) ? "error" : "ok",
-                spans));
+                spans,
+                root is not null,
+                items.Select(m => m.Session).FirstOrDefault(x => x is not null)));
         }
         return traces;
     }
@@ -106,6 +109,15 @@ public static class Otlp
         var startMs = Nanos(span.StartTimeUnixNano);
         var endMs = Nanos(span.EndTimeUnixNano);
         var kind = Kind(attr, model, operation);
+        var claude = span.Name?.StartsWith("claude_code.", StringComparison.Ordinal) == true;
+        if (claude)
+            kind = span.Name switch
+            {
+                "claude_code.interaction" => "agent",
+                "claude_code.llm_request" => "llm",
+                "claude_code.tool" => "tool",
+                _ => "other",
+            };
 
         // For tool and MCP spans the interesting text is the call arguments and the
         // result, so map those into the prompt/completion slots the UI already shows.
@@ -137,7 +149,69 @@ public static class Otlp
             operation,
             Params(attr));
 
-        return new Mapped(s, Str(attr, "gen_ai.provider.name") ?? Str(attr, "gen_ai.system"));
+        string? traceName = null;
+        if (claude) s = ClaudeCode(span, attr, s, out traceName);
+
+        return new Mapped(s, Str(attr, "gen_ai.provider.name") ?? Str(attr, "gen_ai.system"),
+            Str(attr, "session.id") ?? Str(attr, "gen_ai.conversation.id"), traceName);
+    }
+
+    // Claude Code keeps its usage and text under plain keys, and the tool result on a tool.output
+    // event whose file_path/content keys would collide with the span's own, so it's read apart.
+    static IngestSpan ClaudeCode(OtlpSpan span, Dictionary<string, OtlpValue?> attr, IngestSpan s, out string? traceName)
+    {
+        traceName = null;
+        switch (span.Name)
+        {
+            case "claude_code.interaction":
+                var p = Str(attr, "user_prompt");
+                if (string.IsNullOrWhiteSpace(p) || p == "<REDACTED>") p = null;
+                traceName = p is null
+                    ? Long(attr, "interaction.sequence") is { } n ? $"Claude Code #{n}" : "Claude Code"
+                    : Clip(p.Trim().Split('\n', 2)[0].TrimEnd('\r'), 80);
+                return s with { PromptText = p };
+
+            case "claude_code.llm_request":
+                // input_tokens leaves the cache out; store the inclusive form the semconv uses
+                var cr = Long(attr, "cache_read_tokens");
+                var cw = Long(attr, "cache_creation_tokens");
+                return s with
+                {
+                    PromptTokens = Long(attr, "input_tokens") is { } i ? i + (cr ?? 0) + (cw ?? 0) : null,
+                    CompletionTokens = Long(attr, "output_tokens"),
+                    CacheReadTokens = cr,
+                    CacheWriteTokens = cw,
+                    CacheWrite1h = cw,
+                    PromptText = Str(attr, "new_context"),
+                    CompletionText = Str(attr, "response.model_output"),
+                };
+
+            case "claude_code.tool":
+                var ev = new Dictionary<string, OtlpValue?>(StringComparer.Ordinal);
+                foreach (var e in (span.Events ?? []).Where(e => e.Name == "tool.output"))
+                    foreach (var a in e.Attributes ?? [])
+                        ev[a.Key] = a.Value;
+                return s with
+                {
+                    PromptText = Unwrap(Str(attr, "tool_input"), "[TOOL INPUT: ") ?? Str(attr, "full_command") ?? Str(attr, "file_path"),
+                    CompletionText = Str(ev, "output") ?? Str(ev, "content") ?? Str(ev, "diff")
+                        ?? Unwrap(Str(attr, "new_context"), "[TOOL RESULT: "),
+                };
+
+            case "claude_code.tool.blocked_on_user" when Str(attr, "decision") == "reject":
+                return s with { CompletionText = $"rejected ({Str(attr, "source")})" };
+        }
+        return s;
+    }
+
+    static string Clip(string s, int max) => s.Length > max ? s[..max] : s;
+
+    // "[TOOL INPUT: Write]\n{...}" -> "{...}"
+    static string? Unwrap(string? s, string tag)
+    {
+        if (s is null || !s.StartsWith(tag, StringComparison.Ordinal)) return s;
+        var i = s.IndexOf("]\n", StringComparison.Ordinal);
+        return i < 0 ? s : s[(i + 2)..];
     }
 
     // Usage attributes have been renamed more than once; the first key present wins, newest first.

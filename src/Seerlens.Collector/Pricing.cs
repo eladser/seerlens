@@ -9,15 +9,17 @@ namespace Seerlens.Collector;
 // "above" (input tokens) and "inAbove"/"outAbove": a call with more input tokens than
 // "above" is priced at the second pair, a call at or under it at the first. "cachedIn" and
 // "cacheWrite" price cache reads and writes (they scale with the tier); without them cached
-// tokens cost the plain input price. An entry can also carry "from" (a UTC date, "2027-01-01"),
+// tokens cost the plain input price. "cacheWrite1h" prices the part of the writes at the 1h TTL
+// (Claude Code); without it those cost 2x the input price, "cacheWrite" being the 5 minute one.
+// An entry can also carry "from" (a UTC date, "2027-01-01"),
 // or be an array of such entries: a call is priced by the row with the latest "from" at or
 // before its start, and a row without "from" applies from the beginning.
-public record TokenUsage(long? Input, long? Output, long? CacheRead = null, long? CacheWrite = null, long? Reasoning = null);
+public record TokenUsage(long? Input, long? Output, long? CacheRead = null, long? CacheWrite = null, long? Reasoning = null, long? CacheWrite1h = null);
 
 public static class Pricing
 {
     internal record Rate(double In, double Out, long? Above = null, double? InAbove = null, double? OutAbove = null,
-        double? CachedIn = null, double? CacheWrite = null, DateOnly? From = null);
+        double? CachedIn = null, double? CacheWrite = null, DateOnly? From = null, double? CacheWrite1h = null);
 
     internal static IReadOnlyDictionary<string, Rate[]> Rates => Table;
 
@@ -178,7 +180,9 @@ public static class Pricing
 
         var inCost = fresh / 1_000_000.0 * pin;
         inCost += cr / 1_000_000.0 * (rate.CachedIn is { } c ? c * k : pin);
-        inCost += cw / 1_000_000.0 * (rate.CacheWrite is { } w ? w * k : pin);
+        var w1h = Math.Clamp(u.CacheWrite1h ?? 0, 0, cw);
+        inCost += (cw - w1h) / 1_000_000.0 * (rate.CacheWrite is { } w ? w * k : pin);
+        inCost += w1h / 1_000_000.0 * (rate.CacheWrite1h is { } h ? h * k : 2 * pin);
 
         // reasoning bigger than output means output left it out
         var billedOut = r > outT ? outT + r : outT;
