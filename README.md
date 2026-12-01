@@ -105,6 +105,26 @@ await sdk.shutdown() // flushes spans before the script exits
 
 The AI SDK puts the prompt, the completion and the cached token count on the span. With the plain `openai` package and `@opentelemetry/instrumentation-openai` you get the model and tokens but no text, because that instrumentation sends message content as log events, and Seerlens only reads traces.
 
+### Claude Code
+
+Claude Code's traces are in beta and off by default. Turn them on in the shell you run `claude` from:
+
+```bash
+export CLAUDE_CODE_ENABLE_TELEMETRY=1
+export CLAUDE_CODE_ENHANCED_TELEMETRY_BETA=1
+export OTEL_TRACES_EXPORTER=otlp
+export OTEL_EXPORTER_OTLP_TRACES_ENDPOINT=http://localhost:5005/v1/traces
+export OTEL_LOG_USER_PROMPTS=1   # your prompt on each trace
+export OTEL_LOG_TOOL_DETAILS=1   # file paths and commands on tool calls
+export OTEL_LOG_TOOL_CONTENT=1   # tool output
+```
+
+Or put the same keys under `"env"` in `~/.claude/settings.json` to trace every session.
+
+Each prompt is one trace: the model calls with tokens and cost, and every tool call with its input and output. Pick two runs and diff them to see where the cost went. Prompts in one interactive session share a session id; click it in the trace list to show only that session, or diff two whole sessions with `session:{id}` as the run. Prompts and tool output are stored in your local SQLite file.
+
+Model input and output text only comes with Claude Code's detailed mode (`ENABLE_BETA_TRACING_DETAILED=1` and `BETA_TRACING_ENDPOINT=http://localhost:5005`). It's meant for debugging: it adds the full system prompt to every call.
+
 ### Seerlens SDKs
 
 If you'd rather not set up OpenTelemetry, there are small SDKs on [PyPI](https://pypi.org/project/seerlens/) and [npm](https://www.npmjs.com/package/seerlens) with no dependencies. You record the call yourself:

@@ -29,6 +29,7 @@ export default function App() {
 
   const [q, setQ] = useState('')
   const [errorsOnly, setErrorsOnly] = useState(false)
+  const [session, setSession] = useState<string | null>(null)
 
   useEffect(() => {
     const onPop = () => {
@@ -81,6 +82,7 @@ export default function App() {
     const needle = q.trim().toLowerCase()
     return traces.filter(t => {
       if (errorsOnly && t.status === 'ok') return false
+      if (session && t.sessionId !== session) return false
       if (!needle) return true
       return (
         t.name.toLowerCase().includes(needle) ||
@@ -88,7 +90,7 @@ export default function App() {
         (t.provider ?? '').toLowerCase().includes(needle)
       )
     })
-  }, [traces, q, errorsOnly])
+  }, [traces, q, errorsOnly, session])
 
   const stats = useMemo(() => {
     const cost = traces.reduce((sum, t) => sum + (t.costUsd ?? 0), 0)
@@ -136,6 +138,11 @@ export default function App() {
                 placeholder="filter by name, model, provider"
                 spellCheck={false}
               />
+              {session && (
+                <button className="filter-toggle on" onClick={() => setSession(null)} title="show every session">
+                  {session.slice(0, 8)} &times;
+                </button>
+              )}
               <button
                 className={'filter-toggle' + (errorsOnly ? ' on' : '')}
                 onClick={() => setErrorsOnly(v => !v)}
@@ -189,6 +196,7 @@ export default function App() {
                 picking={picking}
                 picked={picked}
                 onPick={id => setPicked(p => togglePick(p, id))}
+                onSession={setSession}
               />
             </div>
             <footer className="sidebar-footer">
