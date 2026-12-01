@@ -177,6 +177,8 @@ public static class Otlp
                 var cw = Long(attr, "cache_creation_tokens");
                 return s with
                 {
+                    // named like other exporters' model calls, so steps read "chat claude-sonnet-5-5"
+                    Name = s.Model is null ? s.Name : $"{s.Operation ?? "chat"} {s.Model}",
                     PromptTokens = Long(attr, "input_tokens") is { } i ? i + (cr ?? 0) + (cw ?? 0) : null,
                     CompletionTokens = Long(attr, "output_tokens"),
                     CacheReadTokens = cr,

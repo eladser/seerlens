@@ -200,6 +200,32 @@ public class TraceNameAndMigrationTests : IDisposable
 
         TraceStore.ForFile(_path); // opening it again must not fail on the added column
     }
+
+    [Fact]
+    public void Claude_code_trace_from_1_7_0_gets_step_names_and_model_by_spend()
+    {
+        var s = TraceStore.ForFile(_path);
+        using (var db = new SqliteConnection($"Data Source={_path}"))
+        {
+            db.Open();
+            using var cmd = db.CreateCommand();
+            cmd.CommandText = """
+                insert into traces (id, name, started_at, duration_ms, model, status) values ('cc', 'fix it', 500, 10, 'claude-haiku-5-5', 'ok');
+                insert into spans (id, trace_id, name, kind, started_at, duration_ms, model, cost_usd) values
+                    ('t', 'cc', 'claude_code.llm_request', 'llm', 500, 1, 'claude-haiku-5-5', 0.0001),
+                    ('m1', 'cc', 'claude_code.llm_request', 'llm', 501, 1, 'claude-sonnet-5-5', 0.03),
+                    ('m2', 'cc', 'claude_code.llm_request', 'llm', 502, 1, 'claude-sonnet-5-5', 0.01),
+                    ('b', 'cc', 'Bash', 'tool', 503, 1, null, null);
+                """;
+            cmd.ExecuteNonQuery();
+        }
+        SqliteConnection.ClearAllPools();
+
+        var cc = TraceStore.ForFile(_path).Get("cc")!;
+        Assert.Equal("claude-sonnet-5-5", cc.Trace.Model);
+        Assert.Equal(["chat claude-haiku-5-5", "chat claude-sonnet-5-5", "chat claude-sonnet-5-5", "Bash"],
+            cc.Spans.OrderBy(x => x.StartedAt).Select(x => x.Name));
+    }
 }
 
 public class CacheWrite1hPricingTests

@@ -674,7 +674,7 @@ body {
 .diff-totals th:first-child, .diff-totals td:first-child { width: 150px; }
 .diff-totals th:nth-child(2), .diff-totals td:nth-child(2),
 .diff-totals th:nth-child(3), .diff-totals td:nth-child(3) { width: 26%; }
-.diff-totals td.wrap { white-space: normal; word-break: break-word; }
+.diff-totals td.wrap { white-space: pre-line; }
 
 .diff-path { margin-bottom: 22px; }
 .diff-path h3 { margin-bottom: 8px; }

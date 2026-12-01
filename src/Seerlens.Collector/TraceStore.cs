@@ -77,6 +77,14 @@ public sealed class TraceStore
             AddColumns(db, "spans", SpanColumns);
             AddColumns(db, "traces", TraceColumns);
             Exec(db, "create index if not exists ix_traces_session on traces(session_id);");
+            // 1.7.0 kept Claude Code model calls as claude_code.llm_request and gave the trace the
+            // session-title model; rename them so old and new sessions line up in a diff
+            Exec(db, """
+                update traces set model = (select model from spans where trace_id = traces.id and kind = 'llm' and model is not null
+                    group by model order by sum(coalesce(cost_usd, 0)) desc, sum(coalesce(prompt_tokens, 0)) desc limit 1)
+                where id in (select trace_id from spans where name = 'claude_code.llm_request' and model is not null);
+                update spans set name = 'chat ' || model where name = 'claude_code.llm_request' and model is not null;
+                """);
             Exec(db, "commit;");
         }
         catch
@@ -190,7 +198,9 @@ public sealed class TraceStore
         {
             // An agent span's usage is the total of the model calls under it, so it's left out of
             // the token and cost sums when any llm span sits below it (up walks the ancestors of
-            // llm spans). Duration and errors still look at every span.
+            // llm spans). Duration and errors still look at every span. The trace's model is the one
+            // that cost the most, not the first one called: Claude Code opens every prompt with a
+            // small model naming the session.
             cmd.CommandText = """
                 with recursive up(pid) as (
                     select parent_id from spans where trace_id = $id and kind = 'llm' and parent_id is not null
@@ -206,6 +216,8 @@ public sealed class TraceStore
                     prompt_tokens = (select sum(prompt_tokens) from counted),
                     completion_tokens = (select sum(completion_tokens) from counted),
                     cost_usd = (select sum(cost_usd) from counted),
+                    model = coalesce((select model from spans where trace_id = $id and kind = 'llm' and model is not null
+                        group by model order by sum(coalesce(cost_usd, 0)) desc, sum(coalesce(prompt_tokens, 0)) desc limit 1), model),
                     status = case when exists(select 1 from spans where trace_id = $id and error is not null) then 'error' else status end
                 where id = $id;
                 """;
