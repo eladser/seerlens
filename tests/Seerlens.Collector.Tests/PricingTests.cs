@@ -88,10 +88,10 @@ public class PricingTests
             }
             """)!;
 
-        Assert.Null(rates["flat-model"].Above);
-        Assert.Equal(3.0, Pricing.CostAt(rates["flat-model"], new TokenUsage(1_000_000, 1_000_000)), 6);
-        Assert.Equal(2.001, Pricing.CostAt(rates["tiered-model"], new TokenUsage(1000, 1_000_000)), 6);
-        Assert.Equal(4.003003, Pricing.CostAt(rates["tiered-model"], new TokenUsage(1001, 1_000_000)), 6);
+        Assert.Null(rates["flat-model"][0].Above);
+        Assert.Equal(3.0, Pricing.CostAt(rates["flat-model"][0], new TokenUsage(1_000_000, 1_000_000)), 6);
+        Assert.Equal(2.001, Pricing.CostAt(rates["tiered-model"][0], new TokenUsage(1000, 1_000_000)), 6);
+        Assert.Equal(4.003003, Pricing.CostAt(rates["tiered-model"][0], new TokenUsage(1001, 1_000_000)), 6);
     }
 
     // the 1.6.0 formula, kept here so the sweep compares against the real old behavior
@@ -108,13 +108,19 @@ public class PricingTests
     {
         long?[] ins = [null, 0, 1, 999, 100_000, 100_001, 200_000, 200_001, 272_000, 272_001, 1_234_567];
         long?[] outs = [null, 0, 1, 777, 100_000, 5_000_000];
-        foreach (var (model, rate) in Pricing.Rates)
+        // before every dated row, a model costs what its first row says
+        var before = Ms(2026, 11, 30);
+        foreach (var (model, rows) in Pricing.Rates)
+        {
+            Assert.Null(rows[0].From);
+            foreach (var rate in rows)
+                foreach (var i in ins)
+                    foreach (var o in outs)
+                        Assert.Equal(OldCost(rate, i, o), Pricing.CostAt(rate, new TokenUsage(i, o)));
             foreach (var i in ins)
                 foreach (var o in outs)
-                {
-                    Assert.Equal(OldCost(rate, i, o), Pricing.CostAt(rate, new TokenUsage(i, o)));
-                    Assert.Equal(OldCost(rate, i, o), Pricing.CostFor(model, i, o));
-                }
+                    Assert.Equal(OldCost(rows[0], i, o), Pricing.CostFor(model, i, o, before));
+        }
     }
 
     static Pricing.Rate Flat => new(2.00, 10.00, CachedIn: 0.20, CacheWrite: 2.50);
@@ -198,7 +204,7 @@ public class PricingTests
     [Fact]
     public void Pricing_file_entries_take_cache_prices()
     {
-        var r = Pricing.ParseOverrides("""{ "m": { "in": 1.0, "out": 2.0, "cachedIn": 0.1, "cacheWrite": 1.25 } }""")!["m"];
+        var r = Pricing.ParseOverrides("""{ "m": { "in": 1.0, "out": 2.0, "cachedIn": 0.1, "cacheWrite": 1.25 } }""")!["m"][0];
         Assert.Equal(0.1, r.CachedIn);
         Assert.Equal(1.25, r.CacheWrite);
     }
@@ -208,15 +214,15 @@ public class PricingTests
     [InlineData("gemini-2.5-pro", 200_001, 2.50)]
     public void Gemini_25_pro_has_its_long_prompt_tier(string model, long inTokens, double rate)
     {
-        var c = Pricing.CostFor(model, inTokens, 0);
+        var c = Pricing.CostFor(model, inTokens, 0, Ms(2026, 11, 30));
         Assert.Equal(inTokens / 1e6 * rate, c!.Value, 9);
     }
 
     [Fact]
     public void Gemini_25_pro_long_prompt_output_and_cache_rates()
     {
-        Assert.Equal(15.0, Pricing.CostFor("gemini-2.5-pro", 200_001, 1_000_000)!.Value - 200_001 / 1e6 * 2.50, 9);
-        Assert.Equal(200_001 / 1e6 * 0.25, Pricing.CostFor("gemini-2.5-pro", new TokenUsage(200_001, 0, 200_001))!.Value, 9);
+        Assert.Equal(15.0, Pricing.CostFor("gemini-2.5-pro", 200_001, 1_000_000, Ms(2026, 11, 30))!.Value - 200_001 / 1e6 * 2.50, 9);
+        Assert.Equal(200_001 / 1e6 * 0.25, Pricing.CostFor("gemini-2.5-pro", new TokenUsage(200_001, 0, 200_001), Ms(2026, 11, 30))!.Value, 9);
     }
 
     [Theory]
@@ -252,5 +258,100 @@ public class PricingTests
         var u = new TokenUsage(0, 0, 1_000_000, 1_000_000);
         Assert.Equal(read + write, Pricing.CostFor(model, u)!.Value, 9);
         Assert.Equal(pin, Pricing.CostFor(model, 1_000_000, 0)!.Value, 9);
+    }
+
+    static long Ms(int y, int m, int d, int h = 12) =>
+        new DateTimeOffset(y, m, d, h, 0, 0, TimeSpan.Zero).ToUnixTimeMilliseconds();
+
+    // 1M in + 1M out + 1M cache read
+    static readonly TokenUsage Million = new(2_000_000, 1_000_000, 1_000_000);
+
+    [Fact]
+    public void Gemini_38_flash_doubles_on_2027_01_01()
+    {
+        Assert.Equal(0.75 + 3.75 + 0.075, Pricing.CostFor("gemini-3.8-flash", Million, Ms(2026, 12, 31, 23))!.Value, 9);
+        Assert.Equal(1.50 + 7.50 + 0.15, Pricing.CostFor("gemini-3.8-flash", Million, Ms(2027, 1, 2))!.Value, 9);
+        Assert.Equal(1.50 + 7.50 + 0.15, Pricing.CostFor("gemini-3.8-flash", Million, Ms(2027, 1, 1, 0))!.Value, 9);
+    }
+
+    [Fact]
+    public void Gemini_36_flash_doubles_on_2027_01_01()
+    {
+        Assert.Equal(0.75 + 3.75 + 0.075, Pricing.CostFor("gemini-3.6-flash", Million, Ms(2026, 12, 31))!.Value, 9);
+        Assert.Equal(1.50 + 7.50 + 0.15, Pricing.CostFor("gemini-3.6-flash", Million, Ms(2027, 1, 2))!.Value, 9);
+    }
+
+    [Fact]
+    public void Gemini_25_pro_bills_at_38_flash_rates_from_2026_12_01()
+    {
+        // a 300k prompt is in the long tier before the switch, flat after it
+        var u = new TokenUsage(300_000, 1_000_000);
+        Assert.Equal(300_000 / 1e6 * 2.50 + 15.0, Pricing.CostFor("gemini-2.5-pro", u, Ms(2026, 11, 30, 23))!.Value, 9);
+        Assert.Equal(300_000 / 1e6 * 0.75 + 3.75, Pricing.CostFor("gemini-2.5-pro", u, Ms(2026, 12, 1, 0))!.Value, 9);
+        Assert.Equal(Pricing.CostFor("gemini-3.8-flash", u, Ms(2026, 12, 15)), Pricing.CostFor("gemini-2.5-pro", u, Ms(2026, 12, 15)));
+        Assert.Equal(Pricing.CostFor("gemini-3.8-flash", u, Ms(2027, 2, 1)), Pricing.CostFor("gemini-2.5-pro", u, Ms(2027, 2, 1)));
+    }
+
+    [Fact]
+    public void Gemini_25_flash_bills_at_35_flash_lite_rates_from_2026_12_01()
+    {
+        var u = new TokenUsage(1_000_000, 1_000_000, 500_000);
+        foreach (var at in new[] { Ms(2026, 11, 30), Ms(2026, 12, 2), Ms(2027, 3, 1) })
+            Assert.Equal(Pricing.CostFor("gemini-3.5-flash-lite", u, at), Pricing.CostFor("gemini-2.5-flash", u, at));
+    }
+
+    [Fact]
+    public void Rate_in_effect_is_the_latest_from_at_or_before_the_start()
+    {
+        var rows = new[]
+        {
+            new Pricing.Rate(3, 3, From: new(2027, 1, 1)),
+            new Pricing.Rate(1, 1),
+            new Pricing.Rate(2, 2, From: new(2026, 6, 1)),
+        };
+        Assert.Equal(1, Pricing.RateAt(rows, Ms(2026, 5, 31))!.In);
+        Assert.Equal(2, Pricing.RateAt(rows, Ms(2026, 6, 1, 0))!.In);
+        Assert.Equal(2, Pricing.RateAt(rows, Ms(2026, 12, 31))!.In);
+        Assert.Equal(3, Pricing.RateAt(rows, Ms(2027, 1, 1, 0))!.In);
+        Assert.Null(Pricing.RateAt([rows[0]], Ms(2026, 12, 31)));
+    }
+
+    [Fact]
+    public void Pricing_file_rows_take_from_and_old_files_still_read()
+    {
+        var rates = Pricing.ParseOverrides("""
+            {
+              "old": { "in": 1.0, "out": 2.0 },
+              "one": { "in": 1.0, "out": 2.0, "from": "2027-01-01" },
+              "many": [ { "in": 1.0, "out": 2.0 }, { "in": 2.0, "out": 4.0, "from": "2027-01-01" } ]
+            }
+            """)!;
+
+        var old = Assert.Single(rates["old"]);
+        Assert.Null(old.From);
+        Assert.Equal(1.0, Pricing.RateAt(rates["old"], Ms(2020, 1, 1))!.In);
+        Assert.Equal(new DateOnly(2027, 1, 1), Assert.Single(rates["one"]).From);
+        Assert.Null(Pricing.RateAt(rates["one"], Ms(2026, 12, 31)));
+        Assert.Equal(1.0, Pricing.RateAt(rates["many"], Ms(2026, 12, 31))!.In);
+        Assert.Equal(2.0, Pricing.RateAt(rates["many"], Ms(2027, 1, 2))!.In);
+    }
+
+    [Fact]
+    public void Without_a_span_time_the_price_in_effect_now_applies()
+    {
+        var u = new TokenUsage(300_000, 1_000_000);
+        var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        Assert.Equal(Pricing.CostFor("gemini-2.5-pro", u, now), Pricing.CostFor("gemini-2.5-pro", u));
+        Assert.Equal(Pricing.CostFor("gemini-2.5-pro", 300_000, 1_000_000, now), Pricing.CostFor("gemini-2.5-pro", 300_000, 1_000_000));
+        Assert.NotEqual(Pricing.CostFor("gemini-2.5-pro", u, Ms(2026, 11, 30)), Pricing.CostFor("gemini-2.5-pro", u));
+    }
+
+    [Fact]
+    public void Eval_run_cost_uses_the_price_now()
+    {
+        var step = new Seerlens.Evals.EvalStep("llm", null, "gemini-2.5-pro", Ms(2026, 11, 1), 10, 300_000, 1_000_000, null, null, null);
+        var run = new Seerlens.Evals.EvalRun("r", "set", "gemini-2.5-pro", "keyword", Ms(2026, 11, 1), 1, [new Seerlens.Evals.EvalCaseResult("in", "out", 1, null, [step])]);
+        Assert.Equal(Pricing.CostFor("gemini-2.5-pro", 300_000, 1_000_000), EvalCommand.RunCost(run));
+        Assert.NotEqual(Pricing.CostFor("gemini-2.5-pro", 300_000, 1_000_000, Ms(2026, 11, 30)), EvalCommand.RunCost(run));
     }
 }

@@ -9,17 +9,19 @@ namespace Seerlens.Collector;
 // "above" (input tokens) and "inAbove"/"outAbove": a call with more input tokens than
 // "above" is priced at the second pair, a call at or under it at the first. "cachedIn" and
 // "cacheWrite" price cache reads and writes (they scale with the tier); without them cached
-// tokens cost the plain input price.
+// tokens cost the plain input price. An entry can also carry "from" (a UTC date, "2027-01-01"),
+// or be an array of such entries: a call is priced by the row with the latest "from" at or
+// before its start, and a row without "from" applies from the beginning.
 public record TokenUsage(long? Input, long? Output, long? CacheRead = null, long? CacheWrite = null, long? Reasoning = null);
 
 public static class Pricing
 {
     internal record Rate(double In, double Out, long? Above = null, double? InAbove = null, double? OutAbove = null,
-        double? CachedIn = null, double? CacheWrite = null);
+        double? CachedIn = null, double? CacheWrite = null, DateOnly? From = null);
 
-    internal static IReadOnlyDictionary<string, Rate> Rates => Table;
+    internal static IReadOnlyDictionary<string, Rate[]> Rates => Table;
 
-    static readonly Dictionary<string, Rate> Table = new(StringComparer.OrdinalIgnoreCase)
+    static readonly Dictionary<string, Rate> Base = new(StringComparer.OrdinalIgnoreCase)
     {
         // OpenAI. Long context (over 272K input tokens) is the second pair.
         ["gpt-6-astra"] = new(10.00, 50.00, 272_000, 20.00, 75.00, 1.00, 12.50),
@@ -76,7 +78,9 @@ public static class Pricing
 
         // Gemini 3.x, standard tier, text/image/video input. Source: https://aistudio.google.com/docs/pricing
         // (ai.google.dev/gemini-api/docs/pricing redirects there), read 2026-11-17. Output includes thinking.
-        // Left out: gemini-3.8-flash and gemini-3.6-flash, whose price doubles on 2027-01-01.
+        // gemini-3.8-flash and gemini-3.6-flash double on 2027-01-01, see Dated.
+        ["gemini-3.8-flash"] = new(0.75, 3.75, CachedIn: 0.075),
+        ["gemini-3.6-flash"] = new(0.75, 3.75, CachedIn: 0.075),
         ["gemini-3.1-pro-preview"] = new(2.00, 12.00, 200_000, 4.00, 18.00, 0.20),
         ["gemini-3.1-pro-preview-customtools"] = new(2.00, 12.00, 200_000, 4.00, 18.00, 0.20),
         ["gemini-3.5-flash-lite"] = new(0.30, 2.50, CachedIn: 0.03),
@@ -95,19 +99,64 @@ public static class Pricing
         ["llama-3.1-8b-instant"] = new(0.05, 0.08),
     };
 
+    // Rows that take over on a date, read 2026-12-01 from https://aistudio.google.com/docs/pricing
+    // (ai.google.dev/gemini-api/docs/pricing redirects there). Dates are UTC; the page gives none.
+    // gemini-3.8-flash / gemini-3.6-flash: "$0.75 through December 31, 2026. $1.50 starting January 1, 2027"
+    // input, $3.75 / $7.50 output, $0.075 / $0.15 cached. gemini-2.5-pro: "Effective December 1, 2026, all API
+    // requests ... automatically route to Gemini 3.8 Flash ... and be billed at Gemini 3.8 Flash rates", so it
+    // follows 3.8 Flash, including the January step. gemini-2.5-flash routes to gemini-3.5-flash-lite,
+    // $0.30 in / $2.50 out / $0.03 cached, the same as its old row.
+    static readonly Dictionary<string, Rate[]> Dated = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["gemini-3.8-flash"] = [new(1.50, 7.50, CachedIn: 0.15, From: new(2027, 1, 1))],
+        ["gemini-3.6-flash"] = [new(1.50, 7.50, CachedIn: 0.15, From: new(2027, 1, 1))],
+        ["gemini-2.5-pro"] =
+        [
+            new(0.75, 3.75, CachedIn: 0.075, From: new(2026, 12, 1)),
+            new(1.50, 7.50, CachedIn: 0.15, From: new(2027, 1, 1)),
+        ],
+        ["gemini-2.5-flash"] = [new(0.30, 2.50, CachedIn: 0.03, From: new(2026, 12, 1))],
+    };
+
+    static readonly Dictionary<string, Rate[]> Table = Base.ToDictionary(
+        kv => kv.Key,
+        kv => Dated.TryGetValue(kv.Key, out var more) ? new[] { kv.Value }.Concat(more).ToArray() : new[] { kv.Value },
+        StringComparer.OrdinalIgnoreCase);
+
     public static bool HasOverride { get; private set; }
 
     static Pricing() => LoadOverrides();
 
-    public static double? CostFor(string? model, long? inTokens, long? outTokens) =>
-        CostFor(model, new TokenUsage(inTokens, outTokens));
+    // atMs is the span start in unix ms; without it the price in effect now applies.
+    public static double? CostFor(string? model, long? inTokens, long? outTokens, long? atMs = null) =>
+        CostFor(model, new TokenUsage(inTokens, outTokens), atMs);
 
-    public static double? CostFor(string? model, TokenUsage u)
+    public static double? CostFor(string? model, TokenUsage u, long? atMs = null)
     {
-        if (model is null || !Table.TryGetValue(Normalize(model), out var rate))
+        if (model is null || !Table.TryGetValue(Normalize(model), out var rows))
             return null;
 
-        return CostAt(rate, u);
+        var at = atMs ?? DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        return RateAt(rows, at) is { } rate ? CostAt(rate, u) : null;
+    }
+
+    // Latest "from" at or before atMs; a row without one counts as the beginning of time.
+    internal static Rate? RateAt(Rate[] rows, long atMs)
+    {
+        Rate? best = null;
+        var bestFrom = long.MinValue;
+        foreach (var r in rows)
+        {
+            var from = r.From is { } d
+                ? new DateTimeOffset(d.Year, d.Month, d.Day, 0, 0, 0, TimeSpan.Zero).ToUnixTimeMilliseconds()
+                : long.MinValue;
+            if (from <= atMs && from >= bestFrom)
+            {
+                best = r;
+                bestFrom = from;
+            }
+        }
+        return best;
     }
 
     // Costs are stored at ingest. Counts: semconv says input includes cache reads/writes
@@ -136,8 +185,17 @@ public static class Pricing
         return inCost + billedOut / 1_000_000.0 * pout;
     }
 
-    internal static Dictionary<string, Rate>? ParseOverrides(string json) =>
-        JsonSerializer.Deserialize<Dictionary<string, Rate>>(json, new JsonSerializerOptions(JsonSerializerDefaults.Web));
+    // each value is one row or an array of rows
+    internal static Dictionary<string, Rate[]>? ParseOverrides(string json)
+    {
+        var opt = new JsonSerializerOptions(JsonSerializerDefaults.Web);
+        var raw = JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(json, opt);
+        return raw?.ToDictionary(
+            kv => kv.Key,
+            kv => kv.Value.ValueKind == JsonValueKind.Array
+                ? kv.Value.Deserialize<Rate[]>(opt)!
+                : [kv.Value.Deserialize<Rate>(opt)!]);
+    }
 
     static void LoadOverrides()
     {
@@ -149,7 +207,7 @@ public static class Pricing
             var extra = ParseOverrides(File.ReadAllText(path));
             if (extra is null) return;
             foreach (var (model, rate) in extra)
-                Table[model] = rate;
+                if (rate.Length > 0) Table[model] = rate;
             HasOverride = true;
         }
         catch
