@@ -11,7 +11,8 @@ FROM --platform=$BUILDPLATFORM mcr.microsoft.com/dotnet/sdk:10.0 AS build
 ARG TARGETARCH
 WORKDIR /src
 COPY . .
-RUN arch=$([ "$TARGETARCH" = arm64 ] && echo arm64 || echo x64) \n && dotnet publish src/Seerlens.Collector -c Release -a $arch -o /app
+RUN arch=$([ "$TARGETARCH" = arm64 ] && echo arm64 || echo x64) \
+ && dotnet publish src/Seerlens.Collector -c Release -a $arch -o /app
 COPY --from=ui /ui/dist /app/ui
 
 FROM mcr.microsoft.com/dotnet/aspnet:10.0
