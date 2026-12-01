@@ -1,5 +1,5 @@
 # build the dashboard
-FROM node:20-alpine AS ui
+FROM --platform=$BUILDPLATFORM node:20-alpine AS ui
 WORKDIR /ui
 COPY dashboard/package*.json ./
 RUN npm ci
@@ -7,13 +7,16 @@ COPY dashboard/ ./
 RUN npx vite build --outDir dist --emptyOutDir
 
 # publish the collector
-FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
+FROM --platform=$BUILDPLATFORM mcr.microsoft.com/dotnet/sdk:10.0 AS build
+ARG TARGETARCH
 WORKDIR /src
 COPY . .
-RUN dotnet publish src/Seerlens.Collector -c Release -o /app
+RUN arch=$([ "$TARGETARCH" = arm64 ] && echo arm64 || echo x64) \
+ && dotnet publish src/Seerlens.Collector -c Release -a $arch -o /app
 COPY --from=ui /ui/dist /app/ui
 
 FROM mcr.microsoft.com/dotnet/aspnet:10.0
+LABEL org.opencontainers.image.source="https://github.com/eladser/seerlens"
 WORKDIR /app
 COPY --from=build /app ./
 RUN mkdir -p /data

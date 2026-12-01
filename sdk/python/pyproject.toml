@@ -8,6 +8,9 @@ license = "MIT"
 authors = [{ name = "Elad Sertshuk" }]
 keywords = ["llm", "ai", "observability", "tracing", "opentelemetry", "diff", "evals", "cost", "genai"]
 
+[project.scripts]
+seerlens = "seerlens.cli:main"
+
 [project.urls]
 Homepage = "https://github.com/eladser/seerlens"
 

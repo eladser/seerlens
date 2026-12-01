@@ -3,6 +3,7 @@
 #   - Seerlens.Sdk.nupkg            the .NET SDK
 #   - Seerlens.SemanticKernel.nupkg the Semantic Kernel tracing filter
 #   - seerlens-<rid>.zip            self-contained builds for people without .NET
+#   - SHA256SUMS                    checksums of the zips (`sha256sum -c` format)
 #
 # Usage: pwsh build/pack.ps1
 
@@ -37,6 +38,10 @@ foreach ($rid in 'win-x64', 'linux-x64', 'osx-arm64') {
     Compress-Archive -Path "$out/*" -DestinationPath "dist/seerlens-$rid.zip" -Force
     Remove-Item $out -Recurse -Force
 }
+
+Get-ChildItem dist/seerlens-*.zip | ForEach-Object {
+    "$((Get-FileHash $_ -Algorithm SHA256).Hash.ToLower())  $($_.Name)"
+} | Set-Content dist/SHA256SUMS -Encoding ascii
 
 Write-Host "`ndone. artifacts:"
 Get-ChildItem dist | Select-Object Name, @{n = 'MB'; e = { [math]::Round($_.Length / 1MB, 1) } } | Format-Table
