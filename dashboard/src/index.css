@@ -161,6 +161,8 @@ body {
 .dot { width: 6px; height: 6px; border-radius: 50%; flex-shrink: 0; }
 .dot.ok { background: var(--ok); }
 .dot.err { background: var(--err); }
+.sess { font-family: var(--mono); font-size: 11px; padding: 0 6px; color: var(--faint); background: none; border: 1px solid var(--border); border-radius: 4px; cursor: pointer; }
+.sess:hover { color: var(--coral); border-color: var(--coral); }
 
 /* detail */
 .detail { padding: 22px 26px; max-width: 1100px; }

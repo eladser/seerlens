@@ -26,7 +26,10 @@ export function useLive() {
     es.onerror = () => setConnected(false)
     es.onmessage = e => {
       const t: TraceSummary = JSON.parse(e.data)
-      if (seen.current.has(t.id)) return
+      if (seen.current.has(t.id)) {
+        setTraces(prev => prev.map(x => (x.id === t.id ? t : x)))
+        return
+      }
       seen.current.add(t.id)
       setTraces(prev => [t, ...prev])
       setLatestId(t.id)

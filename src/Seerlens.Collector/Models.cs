@@ -9,7 +9,9 @@ public record IngestTrace(
     string? Provider,
     string? Model,
     string Status,             // "ok" | "error"
-    IReadOnlyList<IngestSpan> Spans);
+    IReadOnlyList<IngestSpan> Spans,
+    bool HasRoot = false,      // the batch held the parentless span, so Name is the real root's
+    string? SessionId = null);
 
 public record IngestSpan(
     string Id,
@@ -28,7 +30,8 @@ public record IngestSpan(
     long? CacheWriteTokens = null,
     long? ReasoningTokens = null,
     string? Operation = null,
-    string? Params = null);
+    string? Params = null,
+    long? CacheWrite1h = null);   // part of CacheWriteTokens written at the 1h TTL
 
 // Row shown in the trace list. No big text fields so the list stays cheap.
 public record TraceSummary(
@@ -41,7 +44,8 @@ public record TraceSummary(
     string Status,
     long? PromptTokens,
     long? CompletionTokens,
-    double? CostUsd);
+    double? CostUsd,
+    string? SessionId = null);
 
 public record TraceDetail(TraceSummary Trace, IReadOnlyList<SpanRow> Spans)
 {

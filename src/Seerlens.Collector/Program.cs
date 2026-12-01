@@ -99,7 +99,8 @@ app.MapPost("/v1/traces", async (HttpRequest http, TraceStore store, LiveFeed li
 });
 
 // cap so a bogus limit=1000000 can't make the dashboard pull the whole db
-app.MapGet("/api/traces", (TraceStore store, int? limit) => store.List(Math.Clamp(limit ?? 200, 1, 1000)));
+app.MapGet("/api/traces", (TraceStore store, int? limit, string? session) =>
+    store.List(Math.Clamp(limit ?? 200, 1, 1000), string.IsNullOrEmpty(session) ? null : session));
 
 app.MapGet("/api/traces/{id}", (string id, TraceStore store) =>
     store.Get(id) is { } detail ? Results.Ok(detail) : Results.NotFound());
@@ -132,6 +133,8 @@ app.MapGet("/api/diff/step", (TraceStore traces, EvalStore evals, string? a, str
     if (ra is null) return Results.NotFound(new { error = "run not found", missing = "a" });
     var rb = RunRefs.Resolve(b, traces, evals);
     if (rb is null) return Results.NotFound(new { error = "run not found", missing = "b" });
+    ra = RunDiff.Patch(ra);
+    rb = RunDiff.Patch(rb);
 
     SpanRow? x = null, y = null;
     if (!string.IsNullOrEmpty(sa) && (x = ra.Spans.FirstOrDefault(s => s.Id == sa)) is null)

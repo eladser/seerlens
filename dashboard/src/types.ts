@@ -9,6 +9,7 @@ export type TraceSummary = {
   promptTokens: number | null
   completionTokens: number | null
   costUsd: number | null
+  sessionId?: string | null
 }
 
 export type Span = {

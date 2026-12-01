@@ -2,10 +2,11 @@ using System.Globalization;
 
 namespace Seerlens.Collector;
 
-// A run ref is a trace id or "eval:{runId}:{caseIdx}".
+// A run ref is a trace id, "eval:{runId}:{caseIdx}" or "session:{sessionId}" (every trace of one session as a run).
 public static class RunRefs
 {
     const string EvalPrefix = "eval:";
+    const string SessionPrefix = "session:";
 
     public static bool TryParseEval(string r, out string runId, out int idx)
     {
@@ -26,9 +27,10 @@ public static class RunRefs
         return int.TryParse(s, NumberStyles.None, CultureInfo.InvariantCulture, out idx);
     }
 
-    // "eval:" refs that don't parse are malformed; any other string is a trace id.
+    // "eval:" refs that don't parse and "session:" without an id are malformed; any other string is a trace id.
     public static bool IsMalformed(string r) =>
-        r.StartsWith(EvalPrefix, StringComparison.Ordinal) && !TryParseEval(r, out _, out _);
+        r.StartsWith(EvalPrefix, StringComparison.Ordinal) && !TryParseEval(r, out _, out _)
+        || r.StartsWith(SessionPrefix, StringComparison.Ordinal) && r.Length == SessionPrefix.Length;
 
     public static TraceDetail? Resolve(string r, TraceStore traces, EvalStore evals)
     {
@@ -37,6 +39,8 @@ public static class RunRefs
             if (!TryParseEval(r, out var runId, out var idx)) return null;
             return evals.Get(runId) is { } run ? EvalCaseTrace.Build(run, idx) : null;
         }
+        if (r.StartsWith(SessionPrefix, StringComparison.Ordinal))
+            return traces.GetSession(r[SessionPrefix.Length..]);
         return traces.Get(r);
     }
 }

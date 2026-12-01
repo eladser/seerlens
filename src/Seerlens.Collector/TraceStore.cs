@@ -62,23 +62,21 @@ public sealed class TraceStore
         ("params", "text"),
     ];
 
-    // Adds span columns that older files don't have. begin immediate takes the write lock up
+    static readonly (string Name, string Type)[] TraceColumns =
+    [
+        ("session_id", "text"),
+    ];
+
+    // Adds columns that older files don't have. begin immediate takes the write lock up
     // front, so two collectors opening one file can't both see a column missing and add it twice.
     static void Migrate(SqliteConnection db)
     {
         Exec(db, "begin immediate;");
         try
         {
-            var have = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            using (var cmd = db.CreateCommand())
-            {
-                cmd.CommandText = "select name from pragma_table_info('spans');";
-                using var r = cmd.ExecuteReader();
-                while (r.Read()) have.Add(r.GetString(0));
-            }
-            foreach (var (name, type) in SpanColumns)
-                if (!have.Contains(name))
-                    Exec(db, $"alter table spans add column {name} {type};");
+            AddColumns(db, "spans", SpanColumns);
+            AddColumns(db, "traces", TraceColumns);
+            Exec(db, "create index if not exists ix_traces_session on traces(session_id);");
             Exec(db, "commit;");
         }
         catch
@@ -86,6 +84,20 @@ public sealed class TraceStore
             try { Exec(db, "rollback;"); } catch { }
             throw;
         }
+    }
+
+    static void AddColumns(SqliteConnection db, string table, (string Name, string Type)[] cols)
+    {
+        var have = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        using (var cmd = db.CreateCommand())
+        {
+            cmd.CommandText = $"select name from pragma_table_info('{table}');";
+            using var r = cmd.ExecuteReader();
+            while (r.Read()) have.Add(r.GetString(0));
+        }
+        foreach (var (name, type) in cols)
+            if (!have.Contains(name))
+                Exec(db, $"alter table {table} add column {name} {type};");
     }
 
     // Stores the trace and its spans, pricing each llm span. BatchSpanProcessor can split
@@ -101,7 +113,7 @@ public sealed class TraceStore
             // agent spans are priced too, but trace totals skip the ones that have llm children
             var spanCost = s.Kind is "llm" or "agent"
                 ? Pricing.CostFor(s.Model ?? t.Model,
-                    new TokenUsage(s.PromptTokens, s.CompletionTokens, s.CacheReadTokens, s.CacheWriteTokens, s.ReasoningTokens), s.StartedAt)
+                    new TokenUsage(s.PromptTokens, s.CompletionTokens, s.CacheReadTokens, s.CacheWriteTokens, s.ReasoningTokens, s.CacheWrite1h), s.StartedAt)
                 : null;
 
             spans.Add(new SpanRow(s.Id, s.ParentId, s.Name, s.Kind, s.StartedAt, s.DurationMs,
@@ -112,19 +124,21 @@ public sealed class TraceStore
         using var db = Open();
         using var tx = db.BeginTransaction(); // rolls back if a span insert throws before Commit
 
-        // name/status aren't touched on conflict, so the first batch (which usually carries
-        // the root span) keeps naming the trace; provider/model fill in from later batches
-        // if the first one didn't have them yet.
+        // status isn't touched on conflict. A later batch renames the trace only when it holds the
+        // root span (it ends last, so it's usually in the last batch); provider/model and the
+        // session fill in from later batches if the first one didn't have them yet.
         using (var cmd = db.CreateCommand())
         {
             cmd.CommandText = """
                 insert into traces
-                (id, name, started_at, duration_ms, provider, model, status, prompt_tokens, completion_tokens, cost_usd)
-                values ($id, $name, $started, $dur, $provider, $model, $status, null, null, null)
+                (id, name, started_at, duration_ms, provider, model, status, prompt_tokens, completion_tokens, cost_usd, session_id)
+                values ($id, $name, $started, $dur, $provider, $model, $status, null, null, null, $session)
                 on conflict(id) do update set
+                    name = case when $root then excluded.name else traces.name end,
                     started_at = min(traces.started_at, excluded.started_at),
                     provider = coalesce(traces.provider, excluded.provider),
-                    model = coalesce(traces.model, excluded.model);
+                    model = coalesce(traces.model, excluded.model),
+                    session_id = coalesce(traces.session_id, excluded.session_id);
                 """;
             Bind(cmd, "$id", t.Id);
             Bind(cmd, "$name", t.Name);
@@ -133,6 +147,8 @@ public sealed class TraceStore
             Bind(cmd, "$provider", t.Provider);
             Bind(cmd, "$model", t.Model);
             Bind(cmd, "$status", t.Status);
+            Bind(cmd, "$session", t.SessionId);
+            Bind(cmd, "$root", t.HasRoot ? 1 : 0);
             cmd.ExecuteNonQuery();
         }
 
@@ -202,7 +218,7 @@ public sealed class TraceStore
         {
             cmd.CommandText = """
                 select id, name, started_at, duration_ms, provider, model, status,
-                       prompt_tokens, completion_tokens, cost_usd
+                       prompt_tokens, completion_tokens, cost_usd, session_id
                 from traces where id = $id;
                 """;
             Bind(cmd, "$id", t.Id);
@@ -215,16 +231,18 @@ public sealed class TraceStore
         return summary;
     }
 
-    public List<TraceSummary> List(int limit = 200)
+    public List<TraceSummary> List(int limit = 200, string? session = null)
     {
         using var db = Open();
         using var cmd = db.CreateCommand();
         cmd.CommandText = """
             select id, name, started_at, duration_ms, provider, model, status,
-                   prompt_tokens, completion_tokens, cost_usd
-            from traces order by started_at desc limit $limit;
+                   prompt_tokens, completion_tokens, cost_usd, session_id
+            from traces where ($session is null or session_id = $session)
+            order by started_at desc limit $limit;
             """;
         Bind(cmd, "$limit", limit);
+        Bind(cmd, "$session", session);
 
         var rows = new List<TraceSummary>();
         using var r = cmd.ExecuteReader();
@@ -241,7 +259,7 @@ public sealed class TraceStore
         {
             cmd.CommandText = """
                 select id, name, started_at, duration_ms, provider, model, status,
-                       prompt_tokens, completion_tokens, cost_usd
+                       prompt_tokens, completion_tokens, cost_usd, session_id
                 from traces where id = $id;
                 """;
             Bind(cmd, "$id", id);
@@ -278,6 +296,33 @@ public sealed class TraceStore
 
         return new TraceDetail(trace, spans);
     }
+
+    // Every trace of a session as one run: spans together, cost and tokens summed, duration the
+    // sum of the traces (the gaps between prompts aren't run time).
+    public TraceDetail? GetSession(string sessionId)
+    {
+        var traces = List(1000, sessionId).OrderBy(t => t.StartedAt).ToList();
+        if (traces.Count == 0) return null;
+
+        var spans = new List<SpanRow>();
+        foreach (var t in traces)
+            if (Get(t.Id) is { } d) spans.AddRange(d.Spans);
+
+        var first = traces[0];
+        var name = traces.Count > 1 ? $"{first.Name} (+{traces.Count - 1} more)" : first.Name;
+        var sum = new TraceSummary(
+            "session:" + sessionId, name, first.StartedAt, traces.Sum(t => t.DurationMs),
+            traces.Select(t => t.Provider).FirstOrDefault(p => p is not null),
+            traces.Select(t => t.Model).FirstOrDefault(m => m is not null),
+            traces.Any(t => t.Status == "error") ? "error" : "ok",
+            Sum(traces, t => t.PromptTokens), Sum(traces, t => t.CompletionTokens),
+            traces.Any(t => t.CostUsd is not null) ? traces.Sum(t => t.CostUsd ?? 0) : null,
+            sessionId);
+        return new TraceDetail(sum, spans);
+    }
+
+    static long? Sum(List<TraceSummary> ts, Func<TraceSummary, long?> f) =>
+        ts.Any(t => f(t) is not null) ? ts.Sum(t => f(t) ?? 0) : null;
 
     public void Delete(string id)
     {
@@ -456,7 +501,7 @@ public sealed class TraceStore
     static TraceSummary ReadSummary(SqliteDataReader r) => new(
         r.GetString(0), r.GetString(1), r.GetInt64(2), r.GetDouble(3),
         r.IsDBNull(4) ? null : r.GetString(4), r.IsDBNull(5) ? null : r.GetString(5),
-        r.GetString(6), Long(r, 7), Long(r, 8), Dbl(r, 9));
+        r.GetString(6), Long(r, 7), Long(r, 8), Dbl(r, 9), r.IsDBNull(10) ? null : r.GetString(10));
 
     static long? Long(SqliteDataReader r, int i) => r.IsDBNull(i) ? null : r.GetInt64(i);
     static double? Dbl(SqliteDataReader r, int i) => r.IsDBNull(i) ? null : r.GetDouble(i);

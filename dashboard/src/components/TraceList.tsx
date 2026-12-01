@@ -10,9 +10,10 @@ type Props = {
   picking: boolean
   picked: string[]
   onPick: (id: string) => void
+  onSession: (id: string) => void
 }
 
-export function TraceList({ traces, selectedId, latestId, onSelect, picking, picked, onPick }: Props) {
+export function TraceList({ traces, selectedId, latestId, onSelect, picking, picked, onPick, onSession }: Props) {
   const order = picked.length === 2 ? pickPair(picked, traces) : null
   if (traces.length === 0) {
     return (
@@ -56,6 +57,15 @@ export function TraceList({ traces, selectedId, latestId, onSelect, picking, pic
               <span className={'dot ' + (t.status === 'ok' ? 'ok' : 'err')} />
               <span className="num">{dur(t.durationMs)}</span>
               <span className="num">{money(t.costUsd)}</span>
+              {t.sessionId && (
+                <button
+                  className="sess"
+                  title={"session " + t.sessionId + ", click to show only this session"}
+                  onClick={e => { e.stopPropagation(); onSession(t.sessionId!) }}
+                >
+                  {t.sessionId.slice(0, 8)}
+                </button>
+              )}
             </div>
           </div>
         </li>

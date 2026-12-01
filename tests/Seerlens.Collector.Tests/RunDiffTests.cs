@@ -19,6 +19,19 @@ public class RunDiffTests
     static string[] Shape(DiffResponse r) => r.Steps.Select(s => $"{s.Status}:{s.Name}").ToArray();
 
     [Fact]
+    public void Only_claude_code_children_patch_their_tool_step()
+    {
+        // an http span under a tool (OpenLLMetry and friends) keeps its error to itself
+        var plain = Tr("p", Sp("t", "tool", "search", 0), Sp("h", "other", "GET /search", 1, parent: "t", output: "body", error: "503"));
+        Assert.Same(plain, RunDiff.Patch(plain));
+        var d = RunDiff.Compare(plain, plain with { Trace = plain.Trace with { Id = "q" } });
+        Assert.Equal(0, d.TotalsA.Errors);
+
+        var cc = Tr("c", Sp("t", "tool", "Read", 0), Sp("x", "other", "claude_code.tool.execution", 1, parent: "t", error: "File does not exist"));
+        Assert.Equal("File does not exist", RunDiff.Patch(cc).Spans.Single(s => s.Id == "t").Error);
+    }
+
+    [Fact]
     public void Identical_runs_are_all_same_and_nothing_is_inlined()
     {
         SpanRow[] mk() => [Sp("a", "llm", "chat", 0, "m", "q", "r"), Sp("b", "tool", "search", 100, input: "x"), Sp("c", "llm", "chat", 200, "m", "q2", "r2")];
