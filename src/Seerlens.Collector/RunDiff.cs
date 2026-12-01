@@ -115,7 +115,8 @@ public static class RunDiff
     {
         var tools = new HashSet<string>(d.Spans.Where(s => s.Kind == "tool").Select(s => s.Id));
         var kids = d.Spans
-            .Where(s => s.Kind == "other" && s.ParentId is not null && tools.Contains(s.ParentId))
+            .Where(s => s.Kind == "other" && s.Name.StartsWith("claude_code.", StringComparison.Ordinal)
+                && s.ParentId is not null && tools.Contains(s.ParentId))
             .OrderBy(s => s.StartedAt)
             .ToLookup(s => s.ParentId!);
         if (kids.Count == 0) return d;
