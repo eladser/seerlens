@@ -226,6 +226,21 @@ public class PricingTests
     }
 
     [Theory]
+    [InlineData("gemini-4-carbon", 2026, 11, 30, 2.00, 10.00, 0.10)]
+    [InlineData("gemini-4-carbon", 2026, 12, 1, 4.00, 20.00, 0.20)]
+    [InlineData("gemini-4-argon", 2026, 11, 30, 2.00, 10.00, 0.10)]
+    [InlineData("gemini-4-argon", 2026, 12, 1, 4.00, 20.00, 0.20)]
+    [InlineData("gemini-4-neon", 2026, 12, 2, 3.00, 15.00, 0.15)]
+    [InlineData("gemini-4-hydrogen", 2026, 12, 2, 1.50, 7.50, 0.075)]
+    [InlineData("gemini-2.5-flash-lite", 2026, 12, 2, 0.10, 0.40, 0.10)]
+    public void Gemini_4_prices_with_the_end_of_introductory_rates(string model, int y, int mo, int d, double pin, double pout, double cached)
+    {
+        // no context tier on Gemini 4, so a 300k prompt is billed at the same rate
+        Assert.Equal((3 * pin + pout) / 10, Pricing.CostFor(model, 300_000, 100_000, Ms(y, mo, d))!.Value, 9);
+        Assert.Equal(cached / 10, Pricing.CostFor(model, new TokenUsage(100_000, 0, 100_000), Ms(y, mo, d))!.Value, 9);
+    }
+
+    [Theory]
     [InlineData("gemini-3.1-pro-preview", 2.00, 12.00, 0.20)]
     [InlineData("gemini-3.1-pro-preview-customtools", 2.00, 12.00, 0.20)]
     [InlineData("gemini-3.5-flash-lite", 0.30, 2.50, 0.03)]
