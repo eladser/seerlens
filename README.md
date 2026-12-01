@@ -9,22 +9,21 @@
 
 **Diff your AI calls locally, see what they really cost, fail CI when quality or cost regresses.**
 
-Point any OpenTelemetry GenAI exporter at it, from any language, or use the thin Seerlens SDKs for Python, JavaScript and .NET. Traces go into a SQLite file on your machine, and there's no signup.
+Point Claude Code at it and every prompt shows up with its model calls, tool calls, tokens and cost. Pick two runs and diff them to see where they went apart. Anything else that exports OpenTelemetry GenAI traces works too, from any language, or use the thin Seerlens SDKs for Python, JavaScript and .NET. Traces go into a SQLite file on your machine, and there's no signup.
 
-![Diffing two runs of the same agent](https://raw.githubusercontent.com/eladser/seerlens/main/docs/img/run-diff.gif)
+```bash
+uvx seerlens
+```
+
+![Two Claude Code runs of the same prompt, diffed](https://raw.githubusercontent.com/eladser/seerlens/main/docs/img/claude-code-diff.gif)
+
+Two real Claude Code runs of "npm test fails. Find out why and fix it." on the same repo, the second with debug logging left on. Its first `npm test` came back as a screen of `[debug]` lines, so Claude re-ran the tests through `grep -v` before it could read the failure: three more tool calls, 57% more input tokens, 19% more cost. Both totals match the cost Claude Code reported for the run.
 
 ## Quick start
 
 ### Start the collector
 
-Download the self-contained build for your OS from the [releases](https://github.com/eladser/seerlens/releases) (`seerlens-win-x64.zip`, `seerlens-linux-x64.zip` or `seerlens-osx-arm64.zip`), unzip it and run `seerlens`. It bundles everything, no .NET needed.
-
-If you have the **.NET 10 runtime**, the dotnet tool is shorter:
-
-```bash
-dotnet tool install -g Seerlens
-seerlens
-```
+With Python around, `uvx seerlens` (or `pipx run seerlens`) downloads the matching build on first run and starts it. Windows x64, Linux x64 and macOS arm64 only.
 
 Or run the image from GitHub Container Registry:
 
@@ -32,7 +31,14 @@ Or run the image from GitHub Container Registry:
 docker run -p 127.0.0.1:5005:5005 -v seerlens:/data ghcr.io/eladser/seerlens
 ```
 
-With Python around, `uvx seerlens` (or `pipx run seerlens`) downloads the matching build on first run and starts it. Windows x64, Linux x64 and macOS arm64 only.
+Or download the self-contained build for your OS from the [releases](https://github.com/eladser/seerlens/releases) (`seerlens-win-x64.zip`, `seerlens-linux-x64.zip` or `seerlens-osx-arm64.zip`), unzip it and run `seerlens`. It bundles everything, no .NET needed.
+
+If you have the **.NET 10 runtime**, there's a dotnet tool:
+
+```bash
+dotnet tool install -g Seerlens
+seerlens
+```
 
 Or build the Docker image from this repo:
 
@@ -43,6 +49,26 @@ docker build -t seerlens . && docker run -p 127.0.0.1:5005:5005 seerlens
 The dashboard is at http://localhost:5005, and traces go to `http://localhost:5005/v1/traces`.
 
 The collector has no auth, by design: it binds `localhost` and the Docker example publishes only to `127.0.0.1`. It's a local dev tool. If you put it on a shared host or a network, gate it yourself, the captured prompts and your provider key are worth protecting.
+
+### Claude Code
+
+Claude Code's traces are in beta and off by default. Turn them on in the shell you run `claude` from:
+
+```bash
+export CLAUDE_CODE_ENABLE_TELEMETRY=1
+export CLAUDE_CODE_ENHANCED_TELEMETRY_BETA=1
+export OTEL_TRACES_EXPORTER=otlp
+export OTEL_EXPORTER_OTLP_TRACES_ENDPOINT=http://localhost:5005/v1/traces
+export OTEL_LOG_USER_PROMPTS=1   # your prompt on each trace
+export OTEL_LOG_TOOL_DETAILS=1   # file paths and commands on tool calls
+export OTEL_LOG_TOOL_CONTENT=1   # tool output
+```
+
+Or put the same keys under `"env"` in `~/.claude/settings.json` to trace every session.
+
+Each prompt is one trace: the model calls with tokens and cost, and every tool call with its input and output. Pick two runs and diff them to see where the cost went. Prompts in one interactive session share a session id; click it in the trace list to show only that session, or diff two whole sessions with `session:{id}` as the run. Prompts and tool output are stored in your local SQLite file.
+
+Model input and output text only comes with Claude Code's detailed mode (`ENABLE_BETA_TRACING_DETAILED=1` and `BETA_TRACING_ENDPOINT=http://localhost:5005`). It's meant for debugging: it adds the full system prompt to every call.
 
 ### Any OpenTelemetry app
 
@@ -112,26 +138,6 @@ await sdk.shutdown() // flushes spans before the script exits
 ```
 
 The AI SDK puts the prompt, the completion and the cached token count on the span. With the plain `openai` package and `@opentelemetry/instrumentation-openai` you get the model and tokens but no text, because that instrumentation sends message content as log events, and Seerlens only reads traces.
-
-### Claude Code
-
-Claude Code's traces are in beta and off by default. Turn them on in the shell you run `claude` from:
-
-```bash
-export CLAUDE_CODE_ENABLE_TELEMETRY=1
-export CLAUDE_CODE_ENHANCED_TELEMETRY_BETA=1
-export OTEL_TRACES_EXPORTER=otlp
-export OTEL_EXPORTER_OTLP_TRACES_ENDPOINT=http://localhost:5005/v1/traces
-export OTEL_LOG_USER_PROMPTS=1   # your prompt on each trace
-export OTEL_LOG_TOOL_DETAILS=1   # file paths and commands on tool calls
-export OTEL_LOG_TOOL_CONTENT=1   # tool output
-```
-
-Or put the same keys under `"env"` in `~/.claude/settings.json` to trace every session.
-
-Each prompt is one trace: the model calls with tokens and cost, and every tool call with its input and output. Pick two runs and diff them to see where the cost went. Prompts in one interactive session share a session id; click it in the trace list to show only that session, or diff two whole sessions with `session:{id}` as the run. Prompts and tool output are stored in your local SQLite file.
-
-Model input and output text only comes with Claude Code's detailed mode (`ENABLE_BETA_TRACING_DETAILED=1` and `BETA_TRACING_ENDPOINT=http://localhost:5005`). It's meant for debugging: it adds the full system prompt to every call.
 
 ### Seerlens SDKs
 
