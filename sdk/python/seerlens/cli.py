@@ -60,7 +60,12 @@ def main():
         sys.exit(f"seerlens: no prebuilt collector for {platform.system()} {platform.machine()}. "
                  "Use `dotnet tool install -g Seerlens` or `docker run ghcr.io/eladser/seerlens`.")
     bin_path = ensure(pkg_version("seerlens"), name)
-    sys.exit(subprocess.call([str(bin_path), *sys.argv[1:]]))
+    p = subprocess.Popen([str(bin_path), *sys.argv[1:]])
+    try:
+        sys.exit(p.wait())
+    except KeyboardInterrupt:
+        # Ctrl+C reaches the collector too; let it shut down instead of printing a traceback
+        sys.exit(p.wait())
 
 
 if __name__ == "__main__":
