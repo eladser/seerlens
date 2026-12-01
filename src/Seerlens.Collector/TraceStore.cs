@@ -78,13 +78,20 @@ public sealed class TraceStore
             AddColumns(db, "traces", TraceColumns);
             Exec(db, "create index if not exists ix_traces_session on traces(session_id);");
             // 1.7.0 kept Claude Code model calls as claude_code.llm_request and gave the trace the
-            // session-title model; rename them so old and new sessions line up in a diff
-            Exec(db, """
-                update traces set model = (select model from spans where trace_id = traces.id and kind = 'llm' and model is not null
-                    group by model order by sum(coalesce(cost_usd, 0)) desc, sum(coalesce(prompt_tokens, 0)) desc limit 1)
-                where id in (select trace_id from spans where name = 'claude_code.llm_request' and model is not null);
-                update spans set name = 'chat ' || model where name = 'claude_code.llm_request' and model is not null;
-                """);
+            // session-title model; rename them so old and new sessions line up in a diff. It scans
+            // every span, so user_version makes it a one-time step.
+            using (var v = db.CreateCommand())
+            {
+                v.CommandText = "pragma user_version;";
+                if (Convert.ToInt64(v.ExecuteScalar()) < 1)
+                    Exec(db, $"""
+                        update traces set model = ({TopModel("traces.id")})
+                        where id in (select trace_id from spans where name = 'claude_code.llm_request' and model is not null);
+                        update spans set name = coalesce(operation, 'chat') || ' ' || model
+                        where name = 'claude_code.llm_request' and model is not null;
+                        pragma user_version = 1;
+                        """);
+            }
             Exec(db, "commit;");
         }
         catch
@@ -93,6 +100,12 @@ public sealed class TraceStore
             throw;
         }
     }
+
+    // the model that cost the most in a trace (then the most input tokens); ties go to the one called first
+    static string TopModel(string trace) => $"""
+        select model from spans where trace_id = {trace} and kind = 'llm' and model is not null
+        group by model order by sum(coalesce(cost_usd, 0)) desc, sum(coalesce(prompt_tokens, 0)) desc, min(started_at) limit 1
+        """;
 
     static void AddColumns(SqliteConnection db, string table, (string Name, string Type)[] cols)
     {
@@ -201,7 +214,7 @@ public sealed class TraceStore
             // llm spans). Duration and errors still look at every span. The trace's model is the one
             // that cost the most, not the first one called: Claude Code opens every prompt with a
             // small model naming the session.
-            cmd.CommandText = """
+            cmd.CommandText = $"""
                 with recursive up(pid) as (
                     select parent_id from spans where trace_id = $id and kind = 'llm' and parent_id is not null
                     union
@@ -216,8 +229,7 @@ public sealed class TraceStore
                     prompt_tokens = (select sum(prompt_tokens) from counted),
                     completion_tokens = (select sum(completion_tokens) from counted),
                     cost_usd = (select sum(cost_usd) from counted),
-                    model = coalesce((select model from spans where trace_id = $id and kind = 'llm' and model is not null
-                        group by model order by sum(coalesce(cost_usd, 0)) desc, sum(coalesce(prompt_tokens, 0)) desc limit 1), model),
+                    model = coalesce(({TopModel("$id")}), model),
                     status = case when exists(select 1 from spans where trace_id = $id and error is not null) then 'error' else status end
                 where id = $id;
                 """;

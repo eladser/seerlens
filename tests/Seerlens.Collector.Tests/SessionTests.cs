@@ -216,6 +216,8 @@ public class TraceNameAndMigrationTests : IDisposable
                     ('m1', 'cc', 'claude_code.llm_request', 'llm', 501, 1, 'claude-sonnet-5-5', 0.03),
                     ('m2', 'cc', 'claude_code.llm_request', 'llm', 502, 1, 'claude-sonnet-5-5', 0.01),
                     ('b', 'cc', 'Bash', 'tool', 503, 1, null, null);
+                update spans set operation = 'text_completion' where id = 't';
+                pragma user_version = 0;
                 """;
             cmd.ExecuteNonQuery();
         }
@@ -223,8 +225,17 @@ public class TraceNameAndMigrationTests : IDisposable
 
         var cc = TraceStore.ForFile(_path).Get("cc")!;
         Assert.Equal("claude-sonnet-5-5", cc.Trace.Model);
-        Assert.Equal(["chat claude-haiku-5-5", "chat claude-sonnet-5-5", "chat claude-sonnet-5-5", "Bash"],
+        Assert.Equal(["text_completion claude-haiku-5-5", "chat claude-sonnet-5-5", "chat claude-sonnet-5-5", "Bash"],
             cc.Spans.OrderBy(x => x.StartedAt).Select(x => x.Name));
+    }
+
+    [Fact]
+    public void Unpriced_models_without_tokens_keep_the_first_one_called()
+    {
+        static IngestSpan Llm(string id, string model, long at) => new(id, null, id, "llm", at, 10, model, null, null, null, null, null);
+        var s = TraceStore.ForFile(_path);
+        s.Add(Batch("run", true, Llm("a", "zeta-local", 1000), Llm("b", "alpha-local", 1001)));
+        Assert.Equal("zeta-local", s.Get("t1")!.Trace.Model);
     }
 }
 
