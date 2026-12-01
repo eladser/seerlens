@@ -26,6 +26,14 @@ dotnet tool install -g Seerlens
 seerlens
 ```
 
+Or run the image from GitHub Container Registry:
+
+```bash
+docker run -p 127.0.0.1:5005:5005 -v seerlens:/data ghcr.io/eladser/seerlens
+```
+
+With Python around, `uvx seerlens` (or `pipx run seerlens`) downloads the matching build on first run and starts it. Windows x64, Linux x64 and macOS arm64 only.
+
 Or build the Docker image from this repo:
 
 ```bash
