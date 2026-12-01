@@ -45,7 +45,7 @@ public static class EvalCaseTrace
 
                 spans.Add(new SpanRow($"s{i}", null, s.Name ?? (kind == "llm" ? "chat" : kind), kind, s.StartedAt,
                     s.DurationMs, model, s.InputTokens, s.OutputTokens,
-                    kind == "llm" ? Pricing.CostFor(model, usage) : null,
+                    kind == "llm" ? Pricing.CostFor(model, usage, s.StartedAt) : null,
                     prompt, completion, error, s.CacheReadTokens, null, s.ReasoningTokens));
             }
         }

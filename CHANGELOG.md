@@ -2,6 +2,11 @@
 
 Notable changes per release. Dates are in 2026.
 
+## 1.6.1 - 12-01
+
+- Price rows can take an optional `from` date (UTC), and a model can have several rows. A span is priced by the row in effect at its start time; a row without `from` applies from the beginning. `SEERLENS_PRICING_FILE` accepts `"from"` and an array of rows per model, and files without them read as before. `seerlens eval` and `/eval/compare` have no span time and use the price in effect now.
+- Built-in prices for Gemini 3.8 Flash and 3.6 Flash ($0.75 in, $3.75 out, $0.075 cached per 1M tokens, doubling on 2027-01-01). Gemini 2.5 Pro and 2.5 Flash are billed at the Gemini 3.8 Flash and 3.5 Flash-Lite rates from 2026-12-01, as Google routes them there; spans before that date keep their old prices.
+
 ## 1.6.0 - 11-17
 
 - Opt-in retention: set `SEERLENS_RETENTION_DAYS` and the collector drops traces (and their spans) older than that many days, at startup and then once a day. It's off unless set, and unset or `0` keeps everything. Eval runs and settings are never pruned. Month-to-date spend is summed from stored traces, so a value under 31 can undercount the budget.
