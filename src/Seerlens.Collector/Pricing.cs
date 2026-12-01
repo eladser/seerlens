@@ -89,6 +89,15 @@ public static class Pricing
         ["gemini-3.1-flash-lite"] = new(0.25, 1.50, CachedIn: 0.025),
         ["gemini-3-flash-preview"] = new(0.50, 3.00, CachedIn: 0.05),
         ["gemini-2.0-flash"] = new(0.10, 0.40),
+        ["gemini-2.5-flash-lite"] = new(0.10, 0.40),
+
+        // Gemini 4, standard tier, read 2026-12-02 from https://aistudio.google.com/docs/pricing. One flat
+        // price over the 1M context, output includes thinking, implicit caching only. Carbon and Argon
+        // were introductory through 2026-11-30, see Dated.
+        ["gemini-4-carbon"] = new(2.00, 10.00, CachedIn: 0.10),
+        ["gemini-4-argon"] = new(2.00, 10.00, CachedIn: 0.10),
+        ["gemini-4-neon"] = new(3.00, 15.00, CachedIn: 0.15),
+        ["gemini-4-hydrogen"] = new(1.50, 7.50, CachedIn: 0.075),
 
         // xAI
         ["grok-4.3"] = new(1.25, 2.50),
@@ -118,6 +127,10 @@ public static class Pricing
             new(1.50, 7.50, CachedIn: 0.15, From: new(2027, 1, 1)),
         ],
         ["gemini-2.5-flash"] = [new(0.30, 2.50, CachedIn: 0.03, From: new(2026, 12, 1))],
+        // changelog, December 1, 2026: "The introductory pricing period for Gemini 4 Carbon ... and Gemini 4
+        // Argon ... ended on November 30, 2026. Standard paid-tier rates are now $4.00 ... $20.00 ... $0.20"
+        ["gemini-4-carbon"] = [new(4.00, 20.00, CachedIn: 0.20, From: new(2026, 12, 1))],
+        ["gemini-4-argon"] = [new(4.00, 20.00, CachedIn: 0.20, From: new(2026, 12, 1))],
     };
 
     static readonly Dictionary<string, Rate[]> Table = Base.ToDictionary(

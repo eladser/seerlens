@@ -2,6 +2,11 @@
 
 Notable changes per release. Dates are in 2026.
 
+## 1.7.2 - 12-02
+
+- Prices for the Gemini 4 models: `gemini-4-carbon`, `gemini-4-argon`, `gemini-4-neon` and `gemini-4-hydrogen`. Carbon and Argon went from $2 / $10 to $4 / $20 per million tokens on 2026-12-01, when their introductory rates ended, so spans from before that date keep the old price.
+- Price for `gemini-2.5-flash-lite`.
+
 ## 1.7.1 - 12-01
 
 - A trace's model is the model that cost the most in it, not the first one called. Claude Code opens each prompt with a small call that names the session, so a Sonnet or Opus session showed as Claude Haiku in the trace list, the diff header and the Cost tab's spend by model.
