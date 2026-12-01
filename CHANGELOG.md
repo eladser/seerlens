@@ -2,6 +2,12 @@
 
 Notable changes per release. Dates are in 2026.
 
+## 1.7.1 - 12-01
+
+- A trace's model is the model that cost the most in it, not the first one called. Claude Code opens each prompt with a small call that names the session, so a Sonnet or Opus session showed as Claude Haiku in the trace list, the diff header and the Cost tab's spend by model.
+- Claude Code model calls are named `chat {model}` (for example `chat claude-sonnet-5-5`) instead of `claude_code.llm_request`. Traces stored by 1.7.0 are updated when the collector opens the file, so old and new sessions line up in a diff.
+- The run diff lists each model on its own line, so a name like `claude-sonnet-5-5` no longer wraps at a hyphen.
+
 ## 1.7.0 - 12-01
 
 - Claude Code traces. With Claude Code's beta tracing pointed at Seerlens (the README has the env block), each prompt is a trace named after the prompt, its model calls carry tokens and cost, and each tool call has its input and output. Before, these traces had no tokens, cost $0, showed tool-execution and permission spans as extra model calls, and were often named `claude_code.llm_request`.

@@ -133,8 +133,8 @@ function totalRows(a: RunTotals, b: RunTotals): TRow[] {
   add('steps', num(a.steps), num(b.steps), delta(a.steps, b.steps, false))
   add('tool calls', num(a.toolCalls), num(b.toolCalls), delta(a.toolCalls, b.toolCalls, false))
   add('errors', num(a.errors), num(b.errors), delta(a.errors, b.errors, true))
-  const ma = a.models.join(', ') || '-'
-  const mb = b.models.join(', ') || '-'
+  const ma = a.models.join('\n') || '-'
+  const mb = b.models.join('\n') || '-'
   add('models', ma, mb, ma === mb ? '=' : 'changed')
   return rows
 }

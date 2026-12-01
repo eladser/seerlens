@@ -79,6 +79,7 @@ public class ClaudeCodeTests : IClassFixture<ClaudeCodeTests.Factory>
             Json("session-g-recipe-tool-error", "v1_traces-001.json");
             Json("session-h-small-file", "v1_traces-001.json", "v1_traces-002.json");
             Protobuf("session-i-big-file", "v1_traces-003.json");
+            Json("session-j-sonnet", "v1_traces-002.json", "v1_traces-003.json", "v1_traces-004.json", "v1_traces-005.json");
         }
     }
 
@@ -87,6 +88,7 @@ public class ClaudeCodeTests : IClassFixture<ClaudeCodeTests.Factory>
     const string G = "d95b5f";
     const string H = "6a3022";
     const string I = "7f7386";
+    const string J = "a2728a0c231796c076cfb684f467007b";
 
     async Task<List<TraceSummary>> List(string q = "") =>
         (await _c.GetFromJsonAsync<List<TraceSummary>>("/api/traces?limit=100" + q, Web))!;
@@ -200,6 +202,17 @@ public class ClaudeCodeTests : IClassFixture<ClaudeCodeTests.Factory>
 
         var step = await _c.GetFromJsonAsync<StepRawResponse>($"/api/diff/step?a={id}&b={await IdOf(H)}&sa={(await Detail(id)).Spans.Single(s => s.Name == "Glob").Id}", Web);
         Assert.Equal("rejected (config)", step!.Output);
+    }
+
+    [Fact]
+    public async Task Trace_model_is_the_one_that_cost_the_most()
+    {
+        // the first call is haiku naming the session, the work is sonnet
+        var d = await Detail(J);
+        Assert.Equal("claude-haiku-5-5", d.Spans.Where(s => s.Kind == "llm").MinBy(s => s.StartedAt)!.Model);
+        Assert.Equal("claude-sonnet-5-5", d.Trace.Model);
+        Assert.Equal(0.0775946, d.Trace.CostUsd!.Value, 6);
+        Assert.Equal(["chat claude-haiku-5-5", "chat claude-sonnet-5-5"], d.Spans.Where(s => s.Kind == "llm").Select(s => s.Name).Distinct().Order());
     }
 
     [Fact]
