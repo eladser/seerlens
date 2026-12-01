@@ -2,6 +2,15 @@
 
 Notable changes per release. Dates are in 2026.
 
+## 1.7.0 - 12-01
+
+- Claude Code traces. With Claude Code's beta tracing pointed at Seerlens (the README has the env block), each prompt is a trace named after the prompt, its model calls carry tokens and cost, and each tool call has its input and output. Before, these traces had no tokens, cost $0, showed tool-execution and permission spans as extra model calls, and were often named `claude_code.llm_request`.
+- Sessions. A trace keeps its `session.id` (or `gen_ai.conversation.id`). The trace list shows it as a label that filters the list, `/api/traces?session=` lists a session's traces, and a `session:{id}` ref diffs a whole session as one run.
+- 1-hour cache writes are priced at 2x input, or at `cacheWrite1h` from the pricing file. Claude Code's cache writes are counted as 1-hour writes.
+- A trace is named after its root span even when the root arrives in a later export batch than its children. Before, the first batch's span name stuck. This applies to every exporter.
+- In the run diff, a Claude Code tool step shows the error from its `tool.execution` child, and a call the user or a permission rule rejected shows `rejected (source)`. A rejection isn't counted as an error.
+- Docker image `ghcr.io/eladser/seerlens` for linux/amd64 and linux/arm64, and a `seerlens` command in the Python package (`uvx seerlens`, `pipx run seerlens`) that downloads the matching release build, checks it against the release's `SHA256SUMS` and starts it. Release assets now include `SHA256SUMS`.
+
 ## 1.6.1 - 12-01
 
 - Price rows can take an optional `from` date (UTC), and a model can have several rows. A span is priced by the row in effect at its start time; a row without `from` applies from the beginning. `SEERLENS_PRICING_FILE` accepts `"from"` and an array of rows per model, and files without them read as before. `seerlens eval` and `/eval/compare` have no span time and use the price in effect now.
