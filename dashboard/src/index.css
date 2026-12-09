@@ -157,7 +157,8 @@ body {
 .row-name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
 .row-time { font-size: 11px; color: var(--faint); flex-shrink: 0; }
 
-.row-meta { display: flex; align-items: center; gap: 12px; margin-top: 4px; color: var(--muted); }
+.row-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin-top: 4px; color: var(--muted); }
+.row-meta > * { white-space: nowrap; }
 .dot { width: 6px; height: 6px; border-radius: 50%; flex-shrink: 0; }
 .dot.ok { background: var(--ok); }
 .dot.err { background: var(--err); }
