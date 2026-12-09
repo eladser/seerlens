@@ -116,11 +116,18 @@ public static class RunDiff
             Tools(ca), Tools(cb), truncated, rows);
     }
 
-    // Duration stays out: it's too noisy between two runs to call one better.
-    static Verdict Judge(TraceDetail a, TraceDetail b, RunTotals ta, RunTotals tb) =>
-        a.Score is not null && b.Score is not null
-            ? Verdict.Of(("score", a.Score, b.Score, false), ("cost", ta.CostUsd, tb.CostUsd, true))
-            : Verdict.Of(("cost", ta.CostUsd, tb.CostUsd, true), ("errors", ta.Errors, tb.Errors, true));
+    // Duration stays out: it's too noisy between two runs to call one better. Unchecked edits
+    // only join when a side has some, so runs that never touch code keep their two metrics.
+    static Verdict Judge(TraceDetail a, TraceDetail b, RunTotals ta, RunTotals tb)
+    {
+        List<(string, double?, double?, bool)> m = a.Score is not null && b.Score is not null
+            ? [("score", a.Score, b.Score, false), ("cost", ta.CostUsd, tb.CostUsd, true)]
+            : [("cost", ta.CostUsd, tb.CostUsd, true), ("errors", ta.Errors, tb.Errors, true)];
+        // sessions come in without Unchecked set, so count from the spans
+        int ua = Unchecked.Of(a.Spans)?.Files.Count ?? 0, ub = Unchecked.Of(b.Spans)?.Files.Count ?? 0;
+        if (ua + ub > 0) m.Add(("unchecked", ua, ub, true));
+        return Verdict.Of([.. m]);
+    }
 
     // Claude Code puts a failed tool's error, and the note on a rejected call, on a child span of
     // the tool step. Done at read time so a child and parent that arrived in different batches still meet.

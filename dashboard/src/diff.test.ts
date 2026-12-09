@@ -101,6 +101,8 @@ describe('verdictLine', () => {
       .toBe('score 80% → 80% · cost = · errors = → tie')
   })
   it('shows error counts and a $0 cost side as values', () => {
+    expect(verdictLine({ label: 'improvement', metrics: [m('cost', 1, 1, 0, null), m('unchecked', 2, 0, -1, true)] }).text)
+      .toBe('cost = · unchecked 2 → 0 → improvement')
     expect(verdictLine({ label: 'regression', metrics: [m('cost', 0, 0.02, null, false), m('errors', 1, 3, 2, false)] }).text)
       .toBe('cost $0 → $0.02 · errors 1 → 3 → regression')
   })

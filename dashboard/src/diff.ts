@@ -97,7 +97,7 @@ function verdictPart(m: VerdictMetric): string {
   const rel = m.better != null && m.change != null ? `${sign(m.change)}${Math.round(Math.abs(m.change) * 100)}%` : null
   if (m.name === 'score') return `score ${pct(m.a)} → ${pct(m.b)}` + (rel ? ` (${rel})` : '')
   if (m.better == null) return `${m.name} =`
-  if (m.name === 'errors') return `errors ${m.a} → ${m.b}`
+  if (m.name === 'errors' || m.name === 'unchecked') return `${m.name} ${m.a} → ${m.b}`
   // a $0 side has no relative change
   return rel ? `${m.name} ${rel}` : `${m.name} ${money(m.a)} → ${money(m.b)}`
 }
