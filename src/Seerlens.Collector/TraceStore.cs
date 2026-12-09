@@ -277,18 +277,21 @@ public sealed class TraceStore
         return rows.Select(t => t with { UncheckedEdits = counts.GetValueOrDefault(t.Id) }).ToList();
     }
 
-    // Only the tool spans are read, so this gives the file count without the claim.
+    // Only edit and shell spans, cut at 4 KB: a detailed-mode Write carries the whole file, and the
+    // path or command comes first in its JSON.
     static Dictionary<string, int> UncheckedCounts(SqliteConnection db, IEnumerable<string> ids)
     {
         var tools = new Dictionary<string, List<SpanRow>>();
         using (var cmd = db.CreateCommand())
         {
             cmd.CommandText = """
-                select trace_id, id, name, started_at, prompt_text from spans
-                where kind = 'tool' and trace_id in (select value from json_each($ids))
+                select trace_id, id, name, started_at, substr(prompt_text, 1, 4096) from spans
+                where kind = 'tool' and name in (select value from json_each($names))
+                  and trace_id in (select value from json_each($ids))
                 order by started_at;
                 """;
             Bind(cmd, "$ids", JsonSerializer.Serialize(ids));
+            Bind(cmd, "$names", JsonSerializer.Serialize(Unchecked.Tools));
             using var r = cmd.ExecuteReader();
             while (r.Read())
             {
