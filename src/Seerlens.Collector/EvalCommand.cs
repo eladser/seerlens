@@ -106,6 +106,8 @@ static class EvalCommand
                     Console.WriteLine($"baseline ok  {Pct(b.Score)} -> {pct} (allowed drop {Pct(opt.Tolerance)}).");
                 }
                 CheckCost(b, run, opt, ref failed);
+                if (b.CostUsd is not null && RunCost(run) is { } cost)
+                    Console.WriteLine(VerdictLine(Verdict.Of(("score", b.Score, run.Score, false), ("cost", b.CostUsd, cost, true))));
             }
             else
             {
@@ -177,6 +179,20 @@ static class EvalCommand
         {
             Console.WriteLine($"cost  {line}" + (opt.MaxCostIncrease is { } m ? $" (allowed increase {Pct(m)})." : "."));
         }
+    }
+
+    // "verdict  score 83% -> 74% (-11%) · cost -40% -> tradeoff"
+    internal static string VerdictLine(Verdict v) =>
+        "verdict  " + string.Join(" · ", v.Metrics.Select(Part)) + " -> " + v.Label;
+
+    static string Part(VerdictMetric m)
+    {
+        var rel = m.Better is not null && m.Change is { } c ? c.ToString("+0%;-0%", CultureInfo.InvariantCulture) : null;
+        if (m.Name == "score") return $"score {Pct(m.A)} -> {Pct(m.B)}" + (rel is null ? "" : $" ({rel})");
+        if (m.Better is null) return m.Name + " =";
+        // a $0 baseline has no relative change
+        return rel is not null ? $"{m.Name} {rel}"
+            : $"{m.Name} ${m.A.ToString("0.0000", CultureInfo.InvariantCulture)} -> ${m.B.ToString("0.0000", CultureInfo.InvariantCulture)}";
     }
 
     static void PrintTable(EvalRun run)

@@ -505,4 +505,70 @@ public class RunDiffTests
 
         Assert.Equal(want, Assert.Single(d.Steps).Name);
     }
+
+    [Theory]
+    [InlineData(0.83, 0.74, 1.0, 0.6, "tradeoff")]
+    [InlineData(0.83, 0.90, 1.0, 0.6, "improvement")]
+    [InlineData(0.83, 0.74, 1.0, 1.2, "regression")]
+    [InlineData(0.83, 0.83, 1.0, 1.009, "tie")]   // under 1% of A is no change
+    [InlineData(0.83, 0.83, 1.0, 1.02, "regression")]
+    public void Verdict_labels(double sa, double sb, double ca, double cb, string want) =>
+        Assert.Equal(want, Verdict.Of(("score", sa, sb, false), ("cost", ca, cb, true)).Label);
+
+    [Fact]
+    public void Verdict_metrics_carry_the_relative_change_and_direction()
+    {
+        var v = Verdict.Of(("score", 0.83, 0.74, false), ("cost", 1.0, 0.6, true), ("errors", 2, 2, true));
+
+        Assert.Equal(-0.108, v.Metrics[0].Change!.Value, 3);
+        Assert.False(v.Metrics[0].Better);
+        Assert.Equal(-0.4, v.Metrics[1].Change!.Value, 6);
+        Assert.True(v.Metrics[1].Better);
+        Assert.Null(v.Metrics[2].Better);
+    }
+
+    [Fact]
+    public void Verdict_leaves_out_missing_values_and_handles_a_zero_a()
+    {
+        var v = Verdict.Of(("cost", null, 0.5, true), ("errors", 0, 2, true));
+
+        var m = Assert.Single(v.Metrics);
+        Assert.Equal("errors", m.Name);
+        Assert.Null(m.Change);
+        Assert.False(m.Better);
+        Assert.Equal("regression", v.Label);
+
+        var zero = Assert.Single(Verdict.Of(("errors", 0, 0, true)).Metrics);
+        Assert.Equal(0.0, zero.Change);
+        Assert.Null(zero.Better);
+        Assert.Equal("tie", Verdict.Of(("cost", null, null, true)).Label);
+    }
+
+    [Fact]
+    public void Trace_verdict_weighs_cost_and_errors()
+    {
+        var d = RunDiff.Compare(
+            Tr("a", Sp("1", "llm", "chat", 0, cost: 0.010), Sp("2", "tool", "t", 10)),
+            Tr("b", Sp("1", "llm", "chat", 0, cost: 0.006), Sp("2", "tool", "t", 10, error: "boom")));
+
+        Assert.Null(d.ScoreA);
+        Assert.Null(d.ScoreB);
+        Assert.Equal(["cost", "errors"], d.Verdict.Metrics.Select(m => m.Name));
+        Assert.Equal("tradeoff", d.Verdict.Label);
+    }
+
+    [Fact]
+    public void Eval_case_verdict_weighs_score_and_cost()
+    {
+        static TraceDetail Case(string id, double score, long tin) => EvalCaseTrace.Build(
+            new EvalRunDetail(new EvalRunSummary(id, "s", "gpt-4o", "keyword", 1000, score, 1),
+                [new EvalCaseIn("q", "a", score, "c", [new EvalStep("llm", null, "gpt-4o", 1000, 5, tin, 10, null, null, null)])]), 0)!;
+
+        var d = RunDiff.Compare(Case("r1", 0.83, 1000), Case("r2", 0.74, 600));
+
+        Assert.Equal(0.83, d.ScoreA);
+        Assert.Equal(0.74, d.ScoreB);
+        Assert.Equal(["score", "cost"], d.Verdict.Metrics.Select(m => m.Name));
+        Assert.Equal("tradeoff", d.Verdict.Label);
+    }
 }

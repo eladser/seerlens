@@ -666,6 +666,7 @@ body {
   color: var(--faint);
   font-weight: 600;
 }
+.verdict { margin: 0 0 10px; font-family: var(--mono); font-size: 12.5px; font-variant-numeric: tabular-nums; }
 .diff-totals { margin-bottom: 22px; border: 1px solid var(--border); border-radius: 8px; border-collapse: separate; border-spacing: 0; overflow: hidden; }
 .diff-totals th { background: var(--panel); }
 .diff-totals th, .diff-totals td { padding: 6px 12px; }

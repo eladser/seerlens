@@ -197,11 +197,19 @@ export type DiffStep = {
   output?: TextDiffResult | null
 }
 
+// change is (b - a) / a, null when a is 0. better is null when the change is under 1% of a.
+export type VerdictMetric = { name: string; a: number; b: number; change: number | null; better: boolean | null }
+
+export type Verdict = { label: 'tie' | 'improvement' | 'regression' | 'tradeoff'; metrics: VerdictMetric[] }
+
 export type DiffResponse = {
   a: TraceSummary
   b: TraceSummary
   totalsA: RunTotals
   totalsB: RunTotals
+  scoreA: number | null
+  scoreB: number | null
+  verdict: Verdict
   toolsA: string[]
   toolsB: string[]
   truncated: boolean

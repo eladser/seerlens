@@ -75,6 +75,27 @@ public class CostGateTests : IDisposable
     }
 
     [Fact]
+    public void Verdict_line_calls_cheaper_but_worse_a_tradeoff()
+    {
+        SaveBaseline("""{"set":"support","scorer":"keyword","score":0.83,"savedAt":1,"costUsd":5.0}""");
+
+        var (code, text) = Gate(RunWithTokens(1_000_000, 100_000) with { Score = 0.74 }, "--baseline", _path, "--tolerance", "0.2");
+
+        Assert.Equal(0, code);
+        Assert.Contains("verdict  score 83% -> 74% (-11%) · cost -30% -> tradeoff", text);
+    }
+
+    [Fact]
+    public void Verdict_line_only_shows_when_the_baseline_has_a_cost()
+    {
+        SaveBaseline("""{"set":"support","scorer":"keyword","score":1.0,"savedAt":1}""");
+
+        var (_, text) = Gate(RunWithTokens(1_000_000, 100_000), "--baseline", _path);
+
+        Assert.DoesNotContain("verdict", text);
+    }
+
+    [Fact]
     public void Save_baseline_writes_the_step_cost()
     {
         EvalCommand.Baseline.Write(_path, RunWithTokens(1_000_000, 100_000));

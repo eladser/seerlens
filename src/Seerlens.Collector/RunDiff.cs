@@ -47,11 +47,15 @@ public record RunTotals(
     int Errors,
     IReadOnlyList<string> Models);
 
+// ScoreA and ScoreB are only set for an eval case ref.
 public record DiffResponse(
     TraceSummary A,
     TraceSummary B,
     RunTotals TotalsA,
     RunTotals TotalsB,
+    double? ScoreA,
+    double? ScoreB,
+    Verdict Verdict,
     IReadOnlyList<string> ToolsA,
     IReadOnlyList<string> ToolsB,
     bool Truncated,
@@ -106,8 +110,17 @@ public static class RunDiff
             rows.Add(row);
         }
 
-        return new DiffResponse(a.Trace, b.Trace, Totals(a, sa), Totals(b, sb), Tools(ca), Tools(cb), truncated, rows);
+        var ta = Totals(a, sa);
+        var tb = Totals(b, sb);
+        return new DiffResponse(a.Trace, b.Trace, ta, tb, a.Score, b.Score, Judge(a, b, ta, tb),
+            Tools(ca), Tools(cb), truncated, rows);
     }
+
+    // Duration stays out: it's too noisy between two runs to call one better.
+    static Verdict Judge(TraceDetail a, TraceDetail b, RunTotals ta, RunTotals tb) =>
+        a.Score is not null && b.Score is not null
+            ? Verdict.Of(("score", a.Score, b.Score, false), ("cost", ta.CostUsd, tb.CostUsd, true))
+            : Verdict.Of(("cost", ta.CostUsd, tb.CostUsd, true), ("errors", ta.Errors, tb.Errors, true));
 
     // Claude Code puts a failed tool's error, and the note on a rejected call, on a child span of
     // the tool step. Done at read time so a child and parent that arrived in different batches still meet.
