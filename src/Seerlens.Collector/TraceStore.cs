@@ -133,10 +133,10 @@ public sealed class TraceStore
         foreach (var s in src)
         {
             // agent spans are priced too, but trace totals skip the ones that have llm children
-            var spanCost = s.Kind is "llm" or "agent"
+            var spanCost = s.CostUsd ?? (s.Kind is "llm" or "agent"
                 ? Pricing.CostFor(s.Model ?? t.Model,
                     new TokenUsage(s.PromptTokens, s.CompletionTokens, s.CacheReadTokens, s.CacheWriteTokens, s.ReasoningTokens, s.CacheWrite1h), s.StartedAt)
-                : null;
+                : null);
 
             spans.Add(new SpanRow(s.Id, s.ParentId, s.Name, s.Kind, s.StartedAt, s.DurationMs,
                 s.Model, s.PromptTokens, s.CompletionTokens, spanCost, s.PromptText, s.CompletionText, s.Error,
