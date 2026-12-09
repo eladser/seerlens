@@ -10,6 +10,7 @@ export type TraceSummary = {
   completionTokens: number | null
   costUsd: number | null
   sessionId?: string | null
+  uncheckedEdits?: number
 }
 
 export type Span = {
@@ -33,9 +34,13 @@ export type Span = {
   params?: string | null
 }
 
+// code files edited after the last test or build run in a trace
+export type Unchecked = { files: string[]; lastCheck: string | null; claim: string | null }
+
 export type TraceDetail = {
   trace: TraceSummary
   spans: Span[]
+  unchecked?: Unchecked | null
 }
 
 export type Stats = {

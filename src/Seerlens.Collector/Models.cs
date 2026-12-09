@@ -45,9 +45,10 @@ public record TraceSummary(
     long? PromptTokens,
     long? CompletionTokens,
     double? CostUsd,
-    string? SessionId = null);
+    string? SessionId = null,
+    int UncheckedEdits = 0);   // files in Unchecked; filled by List, Get and Add
 
-public record TraceDetail(TraceSummary Trace, IReadOnlyList<SpanRow> Spans)
+public record TraceDetail(TraceSummary Trace, IReadOnlyList<SpanRow> Spans, Unchecked? Unchecked = null)
 {
     // Spans are already in execution order (eval case steps, whose ms timestamps tie),
     // so the diff takes them as they are instead of sorting and grouping by start time.

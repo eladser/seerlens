@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Microsoft.Data.Sqlite;
 
 namespace Seerlens.Collector;
@@ -250,6 +251,7 @@ public sealed class TraceStore
             r.Read();
             summary = ReadSummary(r);
         }
+        summary = summary with { UncheckedEdits = UncheckedCounts(db, [t.Id]).GetValueOrDefault(t.Id) };
 
         tx.Commit();
         return summary;
@@ -269,9 +271,33 @@ public sealed class TraceStore
         Bind(cmd, "$session", session);
 
         var rows = new List<TraceSummary>();
-        using var r = cmd.ExecuteReader();
-        while (r.Read()) rows.Add(ReadSummary(r));
-        return rows;
+        using (var r = cmd.ExecuteReader())
+            while (r.Read()) rows.Add(ReadSummary(r));
+        var counts = UncheckedCounts(db, rows.Select(t => t.Id));
+        return rows.Select(t => t with { UncheckedEdits = counts.GetValueOrDefault(t.Id) }).ToList();
+    }
+
+    // Only the tool spans are read, so this gives the file count without the claim.
+    static Dictionary<string, int> UncheckedCounts(SqliteConnection db, IEnumerable<string> ids)
+    {
+        var tools = new Dictionary<string, List<SpanRow>>();
+        using (var cmd = db.CreateCommand())
+        {
+            cmd.CommandText = """
+                select trace_id, id, name, started_at, prompt_text from spans
+                where kind = 'tool' and trace_id in (select value from json_each($ids))
+                order by started_at;
+                """;
+            Bind(cmd, "$ids", JsonSerializer.Serialize(ids));
+            using var r = cmd.ExecuteReader();
+            while (r.Read())
+            {
+                if (!tools.TryGetValue(r.GetString(0), out var list)) tools[r.GetString(0)] = list = [];
+                list.Add(new SpanRow(r.GetString(1), null, r.GetString(2), "tool", r.GetInt64(3), 0,
+                    null, null, null, null, r.IsDBNull(4) ? null : r.GetString(4), null, null));
+            }
+        }
+        return tools.ToDictionary(kv => kv.Key, kv => Unchecked.Of(kv.Value)?.Files.Count ?? 0);
     }
 
     public TraceDetail? Get(string id)
@@ -318,7 +344,8 @@ public sealed class TraceStore
             }
         }
 
-        return new TraceDetail(trace, spans);
+        var u = Unchecked.Of(spans);
+        return new TraceDetail(trace with { UncheckedEdits = u?.Files.Count ?? 0 }, spans, u);
     }
 
     // Every trace of a session as one run: spans together, cost and tokens summed, duration the

@@ -5,6 +5,7 @@ Notable changes per release. Dates are in 2026.
 ## Unreleased
 
 - The run diff has a verdict line above the totals, for example `score 83% → 74% (-11%) · cost -40% → tradeoff`. Two eval cases are compared on score and cost, any other pair of runs on cost and errors, and a change under 1% of A counts as no change. The label is `tie`, `improvement`, `regression` or `tradeoff`, and the line is colored to match. `/api/diff` returns it as `verdict` (the label, plus each metric's A, B, relative change and direction), with `scoreA` and `scoreB` set for eval case refs. `seerlens eval --baseline` prints the same line when the baseline has a cost; the exit code still comes from `--min`, `--tolerance` and `--max-cost-increase`.
+- Unchecked edits. When a trace has code files edited after its last test, build, type check or lint run, or with none run at all, the trace detail shows a warning with those files, the last check command and, when the model's text was captured (Claude Code's detailed mode), the sentence where it said the work was done. Trace list rows get a count badge. The API has `unchecked { files, lastCheck, claim }` on `/api/traces/{id}` and `uncheckedEdits` on each `/api/traces` row. Edits are Claude Code's `Write`, `Edit`, `MultiEdit` and `NotebookEdit` on a file with a code extension, and checks are `Bash` commands such as `npm test`, `pytest`, `go test`, `cargo build` or `dotnet test`.
 
 ## 1.7.2 - 12-02
 

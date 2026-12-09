@@ -1,6 +1,7 @@
 import { pickPair } from '../diff'
 import { ago, dur, money } from '../format'
 import type { TraceSummary } from '../types'
+import { uncheckedBadge } from '../unchecked'
 
 type Props = {
   traces: TraceSummary[]
@@ -57,6 +58,11 @@ export function TraceList({ traces, selectedId, latestId, onSelect, picking, pic
               <span className={'dot ' + (t.status === 'ok' ? 'ok' : 'err')} />
               <span className="num">{dur(t.durationMs)}</span>
               <span className="num">{money(t.costUsd)}</span>
+              {!!t.uncheckedEdits && (
+                <span className="kind unchecked" title={uncheckedBadge(t.uncheckedEdits).title}>
+                  {uncheckedBadge(t.uncheckedEdits).text}
+                </span>
+              )}
               {t.sessionId && (
                 <button
                   className="sess"
