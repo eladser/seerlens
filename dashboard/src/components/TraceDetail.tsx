@@ -4,6 +4,7 @@ import { downloadJson } from '../download'
 import { hasLlmBelow, pct, previousTrace, spanCache, tokenText, traceCache } from '../diff'
 import { dur, money, tokens } from '../format'
 import type { Span, ToolScoreResult, TraceDetail as Detail, TraceSummary } from '../types'
+import { uncheckedLines } from '../unchecked'
 import { Waterfall } from './Waterfall'
 
 type Props = { traceId: string; traces: TraceSummary[]; onDiff: (a: string, b: string) => void }
@@ -60,6 +61,12 @@ export function TraceDetail({ traceId, traces, onDiff }: Props) {
           <Stat label="status" value={trace.status} bad={trace.status !== 'ok'} />
         </div>
       </header>
+
+      {detail.unchecked && (
+        <div className="alert near" title={detail.unchecked.files.join('\n')}>
+          {uncheckedLines(detail.unchecked).map(l => <div key={l}>{l}</div>)}
+        </div>
+      )}
 
       {toolCalls.length > 0 && (
         <>
