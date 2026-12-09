@@ -9,6 +9,7 @@ public record Unchecked(IReadOnlyList<string> Files, string? LastCheck, string? 
 {
     static readonly HashSet<string> EditTools = ["Write", "Edit", "MultiEdit", "NotebookEdit"];
     static readonly HashSet<string> ShellTools = ["Bash"];
+    internal static IEnumerable<string> Tools => EditTools.Concat(ShellTools);
 
     static readonly HashSet<string> CodeExts = new(StringComparer.OrdinalIgnoreCase)
     {
