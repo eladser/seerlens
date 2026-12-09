@@ -102,6 +102,18 @@ public class UncheckedTests : IClassFixture<ClaudeCodeTests.Factory>
     [InlineData("./gradlew test")]
     [InlineData("CI=1 jest --silent")]
     [InlineData("git add -A\ndotnet test tests/App.Tests")]
+    [InlineData("timeout 120 dotnet test")]
+    [InlineData("bash -c \"npm test\"")]
+    [InlineData("cmd /c npm test")]
+    [InlineData("powershell -Command \"dotnet test\"")]
+    [InlineData("./node_modules/.bin/vitest run")]
+    [InlineData(".venv/bin/pytest -x")]
+    [InlineData("uv run python -m pytest")]
+    [InlineData("npx vite build")]
+    [InlineData("msbuild App.sln")]
+    [InlineData("cargo nextest run")]
+    [InlineData("make test")]
+    [InlineData("{ npm test; }")]
     public void Counts_as_a_check(string cmd) =>
         Assert.Null(Unchecked.Of([Tool("Edit", 1, "a.cs"), Tool("Bash", 2, cmd)]));
 
@@ -112,6 +124,10 @@ public class UncheckedTests : IClassFixture<ClaudeCodeTests.Factory>
     [InlineData("ls build")]
     [InlineData("go run .")]
     [InlineData("dotnet run")]
+    [InlineData("make clean")]
+    [InlineData("./gradlew run")]
+    [InlineData("git commit -m \"faster pager; make it lazy\"")]
+    [InlineData("cat <<EOF > notes.md\nmake sure the pager works\nEOF")]
     public void Not_a_check(string cmd) =>
         Assert.NotNull(Unchecked.Of([Tool("Edit", 1, "a.cs"), Tool("Bash", 2, cmd)]));
 
@@ -122,6 +138,8 @@ public class UncheckedTests : IClassFixture<ClaudeCodeTests.Factory>
     [InlineData("The bug is fixed and the build succeeded.", "The bug is fixed and the build succeeded.")]
     [InlineData("I haven't run the tests yet. The tests aren't passing.", null)]
     [InlineData("Here is the new function.", null)]
+    [InlineData("I couldn't get the build passing.", null)]
+    [InlineData("I haven't verified that the tests pass.", null)]
     public void Claim_is_the_sentence_that_says_done(string text, string? claim)
     {
         var u = Unchecked.Of([Llm(1, "Let me look."), Tool("Edit", 2, "a.js"), Llm(3, text)]);
@@ -186,5 +204,31 @@ public class UncheckedTests : IClassFixture<ClaudeCodeTests.Factory>
         {
             try { File.Delete(path); } catch { }
         }
+    }
+
+    [Fact]
+    public void Failed_or_rejected_edits_dont_count()
+    {
+        // Claude Code puts the error on a child span of the tool step
+        var failed = new SpanRow("x1", "t1", "claude_code.tool.execution", "other", 1, 1, null, null, null, null, null, null, "File has not been read yet");
+        var rejected = new SpanRow("x2", "t2", "claude_code.tool.blocked_on_user", "other", 2, 1, null, null, null, null, null, null, "rejected (config)");
+        Assert.Null(Unchecked.Of([Tool("Edit", 1, "a.ts"), failed, Tool("Write", 2, "b.ts"), rejected]));
+        Assert.Null(Unchecked.Of([Tool("Edit", 1, "a.ts") with { Error = "old_string not found" }]));
+    }
+
+    [Fact]
+    public void PowerShell_tool_runs_checks() =>
+        Assert.Null(Unchecked.Of([Tool("Edit", 1, "a.cs"), Tool("PowerShell", 2, "dotnet test")]));
+
+    [Fact]
+    public void Same_file_with_either_slash_counts_once() =>
+        Assert.Equal(["C:\\repo\\a.ts"], Unchecked.Of([Tool("Edit", 1, "C:\\repo\\a.ts"), Tool("Edit", 2, "C:/repo/a.ts")])!.Files);
+
+    [Fact]
+    public void Json_input_unescapes_unicode_and_survives_a_cut()
+    {
+        Assert.Null(Unchecked.Of([Tool("Edit", 1, "a.ts"), Tool("Bash", 2, "{\"command\":\"cd app \\u0026\\u0026 npm test\"}")]));
+        // the list reads the first 16 KB, which can end inside the command
+        Assert.Null(Unchecked.Of([Tool("Edit", 1, "a.ts"), Tool("Bash", 2, "{\"command\":\"npm test && cat <<EOF\\n" + new string('x', 50))]));
     }
 }

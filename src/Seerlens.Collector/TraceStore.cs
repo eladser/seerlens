@@ -277,17 +277,17 @@ public sealed class TraceStore
         return rows.Select(t => t with { UncheckedEdits = counts.GetValueOrDefault(t.Id) }).ToList();
     }
 
-    // Only edit and shell spans, cut at 4 KB: a detailed-mode Write carries the whole file, and the
-    // path or command comes first in its JSON.
+    // Only edit and shell spans plus any span with an error (a failed edit's error sits on a child),
+    // cut at 16 KB: a detailed-mode Write carries the whole file, and the path comes first in its JSON.
     static Dictionary<string, int> UncheckedCounts(SqliteConnection db, IEnumerable<string> ids)
     {
         var tools = new Dictionary<string, List<SpanRow>>();
         using (var cmd = db.CreateCommand())
         {
             cmd.CommandText = """
-                select trace_id, id, name, started_at, substr(prompt_text, 1, 4096) from spans
-                where kind = 'tool' and name in (select value from json_each($names))
-                  and trace_id in (select value from json_each($ids))
+                select trace_id, id, parent_id, name, kind, started_at, substr(prompt_text, 1, 16384), error from spans
+                where trace_id in (select value from json_each($ids))
+                  and (kind = 'tool' and name in (select value from json_each($names)) or error is not null)
                 order by started_at;
                 """;
             Bind(cmd, "$ids", JsonSerializer.Serialize(ids));
@@ -296,8 +296,9 @@ public sealed class TraceStore
             while (r.Read())
             {
                 if (!tools.TryGetValue(r.GetString(0), out var list)) tools[r.GetString(0)] = list = [];
-                list.Add(new SpanRow(r.GetString(1), null, r.GetString(2), "tool", r.GetInt64(3), 0,
-                    null, null, null, null, r.IsDBNull(4) ? null : r.GetString(4), null, null));
+                list.Add(new SpanRow(r.GetString(1), r.IsDBNull(2) ? null : r.GetString(2), r.GetString(3), r.GetString(4),
+                    r.GetInt64(5), 0, null, null, null, null, r.IsDBNull(6) ? null : r.GetString(6), null,
+                    r.IsDBNull(7) ? null : r.GetString(7)));
             }
         }
         return tools.ToDictionary(kv => kv.Key, kv => Unchecked.Of(kv.Value)?.Files.Count ?? 0);
