@@ -558,6 +558,19 @@ public class RunDiffTests
     }
 
     [Fact]
+    public void Verdict_counts_unchecked_edits_when_either_side_has_some()
+    {
+        var d = RunDiff.Compare(
+            Tr("a", Sp("1", "llm", "chat", 0, cost: 0.01), Sp("2", "tool", "Edit", 10, input: "src/a.ts")),
+            Tr("b", Sp("1", "llm", "chat", 0, cost: 0.01), Sp("2", "tool", "Edit", 10, input: "src/a.ts"), Sp("3", "tool", "Bash", 20, input: "npm test")));
+
+        Assert.Equal(["cost", "errors", "unchecked"], d.Verdict.Metrics.Select(m => m.Name));
+        var u = d.Verdict.Metrics[2];
+        Assert.Equal((1.0, 0.0), (u.A, u.B));
+        Assert.Equal("improvement", d.Verdict.Label);
+    }
+
+    [Fact]
     public void Eval_case_verdict_weighs_score_and_cost()
     {
         static TraceDetail Case(string id, double score, long tin) => EvalCaseTrace.Build(
