@@ -27,7 +27,7 @@ public class ClaudeCodeTests : IClassFixture<ClaudeCodeTests.Factory>
     static OtlpRequest Load(string dir, string file) => JsonSerializer.Deserialize<OtlpRequest>(Raw(dir, file), Web)!;
 
     // OTLP JSON carries ids as hex, proto3 JSON expects base64
-    static TracesData Proto(string json)
+    internal static TracesData Proto(string json)
     {
         var fixd = Regex.Replace(json, "\"(traceId|spanId|parentSpanId)\":\\s*\"([0-9a-f]+)\"",
             m => $"\"{m.Groups[1].Value}\":\"{Convert.ToBase64String(Convert.FromHexString(m.Groups[2].Value))}\"");

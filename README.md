@@ -70,6 +70,33 @@ Each prompt is one trace: the model calls with tokens and cost, and every tool c
 
 Model input and output text only comes with Claude Code's detailed mode (`ENABLE_BETA_TRACING_DETAILED=1` and `BETA_TRACING_ENDPOINT=http://localhost:5005`). It's meant for debugging: it adds the full system prompt to every call.
 
+### OpenCode
+
+Turn on OpenCode's experimental tracing in `opencode.json`:
+
+```json
+{ "experimental": { "openTelemetry": true } }
+```
+
+```bash
+export OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:5005
+```
+
+`opencode run` exits before its last batch of spans goes out, so start `opencode serve` with that env and send prompts with `opencode run --server http://127.0.0.1:4096`. Both need the same `OPENCODE_PASSWORD`.
+
+Each prompt is one trace named `opencode {agent}`, with the model calls (tokens and cost) and the tool calls, failed ones marked. Prompts in one session share its session id. Cost is the figure OpenCode reports, or the price table when that's 0.
+
+### Goose
+
+```bash
+export OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:5005
+export RUST_LOG=goose::state_machine=debug
+```
+
+Without the `RUST_LOG` line Goose sends one model call per session and no tool calls.
+
+Each prompt is one trace named `goose`, with the model calls (tokens and cost) and the tool calls, failed ones marked, under the Goose session id.
+
 ### Any OpenTelemetry app
 
 The collector takes OTLP over HTTP, JSON or protobuf, gzipped or not, so the exporter you already have works once it points here:

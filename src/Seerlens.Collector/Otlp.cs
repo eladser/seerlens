@@ -6,7 +6,8 @@ namespace Seerlens.Collector;
 // Minimal view of an OTLP/HTTP JSON trace export. We only read the fields we need
 // to pull GenAI spans out; everything else in the payload is ignored.
 public record OtlpRequest(List<OtlpResourceSpans>? ResourceSpans);
-public record OtlpResourceSpans(List<OtlpScopeSpans>? ScopeSpans);
+public record OtlpResourceSpans(List<OtlpScopeSpans>? ScopeSpans, OtlpResource? Resource = null);
+public record OtlpResource(List<OtlpAttribute>? Attributes);
 public record OtlpScopeSpans(List<OtlpSpan>? Spans);
 
 public record OtlpSpan(
@@ -50,18 +51,17 @@ public static class Otlp
     public static List<IngestTrace> ToTraces(OtlpRequest req)
     {
         var raw = (req.ResourceSpans ?? [])
-            .SelectMany(r => r.ScopeSpans ?? [])
-            .SelectMany(s => s.Spans ?? [])
-            .Where(s => s.TraceId is not null && s.StartTimeUnixNano is not null);
+            .SelectMany(r => (r.ScopeSpans ?? []).SelectMany(s => s.Spans ?? []), (r, s) => (Span: s, Service: Service(r)))
+            .Where(x => x.Span.TraceId is not null && x.Span.StartTimeUnixNano is not null && !Dropped(x.Span, x.Service));
 
         var traces = new List<IngestTrace>();
-        foreach (var group in raw.GroupBy(s => s.TraceId!))
+        foreach (var group in raw.GroupBy(x => x.Span.TraceId!))
         {
-            var items = group.Select(Map).OrderBy(m => m.Span.StartedAt).ToList();
+            var items = group.Select(x => Map(x.Span, x.Service)).OrderBy(m => m.Span.StartedAt).ToList();
             if (items.Count == 0) continue;
 
             var spans = items.Select(m => m.Span).ToList();
-            var root = group.FirstOrDefault(s => string.IsNullOrEmpty(s.ParentSpanId));
+            var root = group.Select(x => x.Span).FirstOrDefault(s => string.IsNullOrEmpty(s.ParentSpanId));
             var rootItem = items.FirstOrDefault(m => m.Span.ParentId is null);
             var llm = items.FirstOrDefault(m => m.Span.Kind == "llm");
             var start = spans.Min(s => s.StartedAt);
@@ -69,7 +69,9 @@ public static class Otlp
 
             traces.Add(new IngestTrace(
                 group.Key,
-                rootItem?.Name ?? root?.Name ?? spans[0].Name,
+                // OpenCode's root doesn't carry the agent name, its steps do, so a name from a step wins
+                items.FirstOrDefault(m => m.Span.ParentId is not null && m.Name is not null)?.Name
+                    ?? rootItem?.Name ?? root?.Name ?? spans[0].Name,
                 start,
                 end - start,
                 llm?.System ?? Provider(llm?.Span.Model),
@@ -82,9 +84,22 @@ public static class Otlp
         return traces;
     }
 
+    static string? Service(OtlpResourceSpans r) =>
+        r.Resource?.Attributes?.LastOrDefault(a => a.Key == "service.name")?.Value?.StringValue;
+
+    // OpenCode sends about 170 spans per prompt, nearly all internal. Its LLM.stream has the model
+    // but no tokens and would count as a second model call. Goose repeats each chat's usage on a
+    // stream_response_from_provider child.
+    static bool Dropped(OtlpSpan s, string? service) => service switch
+    {
+        "opencode" => s.Name is not ("SessionRunner.drain" or "SessionRunner.runStep" or "SessionStep.attempt" or "Tool.execute"),
+        "goose" => s.Name == "stream_response_from_provider",
+        _ => false,
+    };
+
     const string InferenceDetailsEvent = "gen_ai.client.inference.operation.details";
 
-    static Mapped Map(OtlpSpan span)
+    static Mapped Map(OtlpSpan span, string? service)
     {
         // last value wins; an exporter sending a key twice shouldn't crash ingest
         var attr = new Dictionary<string, OtlpValue?>(StringComparer.Ordinal);
@@ -116,6 +131,14 @@ public static class Otlp
                 "claude_code.interaction" => "agent",
                 "claude_code.llm_request" => "llm",
                 "claude_code.tool" => "tool",
+                _ => "other",
+            };
+        else if (service == "opencode")
+            kind = span.Name switch
+            {
+                "SessionRunner.drain" => "agent",
+                "SessionStep.attempt" => "llm",
+                "Tool.execute" => "tool",
                 _ => "other",
             };
 
@@ -151,6 +174,8 @@ public static class Otlp
 
         string? traceName = null;
         if (claude) s = ClaudeCode(span, attr, s, out traceName);
+        else if (service == "opencode") s = OpenCode(span, attr, s, out traceName);
+        else if (service == "goose") s = Goose(span, attr, s, out traceName);
 
         return new Mapped(s, Str(attr, "gen_ai.provider.name") ?? Str(attr, "gen_ai.system"),
             Str(attr, "session.id") ?? Str(attr, "gen_ai.conversation.id"), traceName);
@@ -206,6 +231,33 @@ public static class Otlp
         return s;
     }
 
+    static IngestSpan OpenCode(OtlpSpan span, Dictionary<string, OtlpValue?> attr, IngestSpan s, out string? traceName)
+    {
+        traceName = Str(attr, "gen_ai.agent.name") is { } agent ? $"opencode {agent}" : null;
+        if (span.Name == "SessionRunner.drain") traceName ??= "opencode";
+        if (span.Name != "SessionStep.attempt") return s;
+
+        // opencode.usage.cost_usd is 0 when the provider has no price (Ollama), so fall back to the table
+        var cost = Num(attr, "opencode.usage.cost_usd");
+        return s with
+        {
+            Name = s.Model is null ? s.Name : $"chat {s.Model}",
+            CostUsd = cost > 0 ? cost : null,
+        };
+    }
+
+    static IngestSpan Goose(OtlpSpan span, Dictionary<string, OtlpValue?> attr, IngestSpan s, out string? traceName)
+    {
+        traceName = span.Name == "reply" ? "goose" : null;
+        return span.Name switch
+        {
+            "chat" when s.Model is not null => s with { Name = $"{s.Operation ?? "chat"} {s.Model}" },
+            // a failed tool call keeps status 0 and only sets error.type
+            "execute_tool" => s with { Error = s.Error ?? Str(attr, "error.type") },
+            _ => s,
+        };
+    }
+
     static string Clip(string s, int max) => s.Length > max ? s[..max] : s;
 
     // "[TOOL INPUT: Write]\n{...}" -> "{...}"
@@ -255,13 +307,24 @@ public static class Otlp
             if (key.Length > RequestPrefix.Length && ToNode(v) is { } node)
                 found[key[RequestPrefix.Length..]] = node;
         }
-        if (attr.TryGetValue("gen_ai.response.finish_reasons", out var fr) && ToNode(fr) is { } reasons)
+        if (attr.TryGetValue("gen_ai.response.finish_reasons", out var fr) && Reasons(fr) is { } reasons)
             found["finish_reasons"] = reasons;
 
         if (found.Count == 0) return null;
         var obj = new JsonObject();
         foreach (var (k, node) in found) obj[k] = node;
         return obj.ToJsonString();
+    }
+
+    // Goose sends the array JSON-encoded: "[\"tool_calls\"]"
+    static JsonNode? Reasons(OtlpValue? v)
+    {
+        if (v?.StringValue is { } s && s.StartsWith('['))
+        {
+            try { return JsonNode.Parse(s); }
+            catch { return JsonValue.Create(s); }
+        }
+        return ToNode(v);
     }
 
     static string Kind(Dictionary<string, OtlpValue?> attr, string? model, string? operation)
@@ -318,6 +381,9 @@ public static class Otlp
         if (v.DoubleValue is { } d && double.IsFinite(d)) return (long)d;
         return null;
     }
+
+    static double? Num(Dictionary<string, OtlpValue?> attr, string key) =>
+        attr.TryGetValue(key, out var v) ? v?.DoubleValue ?? v?.IntValue : null;
 
     static long Nanos(long? value) => (value ?? 0) / 1_000_000;
 

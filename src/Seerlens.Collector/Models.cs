@@ -31,7 +31,8 @@ public record IngestSpan(
     long? ReasoningTokens = null,
     string? Operation = null,
     string? Params = null,
-    long? CacheWrite1h = null);   // part of CacheWriteTokens written at the 1h TTL
+    long? CacheWrite1h = null,    // part of CacheWriteTokens written at the 1h TTL
+    double? CostUsd = null);      // what the exporter reported; overrides the price table
 
 // Row shown in the trace list. No big text fields so the list stays cheap.
 public record TraceSummary(

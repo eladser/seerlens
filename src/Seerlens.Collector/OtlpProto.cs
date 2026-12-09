@@ -12,7 +12,8 @@ public static class OtlpProto
         data.ResourceSpans.Select(rs => new OtlpResourceSpans(
             rs.ScopeSpans.Select(ss => new OtlpScopeSpans(
                 ss.Spans.Select(MapSpan).ToList()
-            )).ToList()
+            )).ToList(),
+            rs.Resource is null ? null : new OtlpResource(rs.Resource.Attributes.Select(MapAttr).ToList())
         )).ToList());
 
     static OtlpSpan MapSpan(Span s) => new(
