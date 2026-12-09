@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import { cacheHit, counts, delta, deltaMoney, hasLlmBelow, pathMarks, pickPair, previousTrace, tokenText, togglePick, traceCache } from './diff'
+import { cacheHit, counts, delta, deltaMoney, hasLlmBelow, pathMarks, pickPair, previousTrace, tokenText, togglePick, traceCache, verdictLine } from './diff'
 import { money } from './format'
 import { diffUrl, parseRoute } from './route'
-import type { DiffStep, Span, TraceSummary } from './types'
+import type { DiffStep, Span, TraceSummary, VerdictMetric } from './types'
 
 const trace = (id: string, name: string, startedAt: number): TraceSummary => ({
   id, name, startedAt, durationMs: 1, provider: null, model: null, status: 'ok',
@@ -80,6 +80,29 @@ describe('deltas', () => {
   it('formats money', () => {
     expect(deltaMoney(0.01, 0.015)).toEqual({ text: '+$0.005 (+50%)', tone: 'bad' })
     expect(deltaMoney(0.02, null).text).toBe('')
+  })
+})
+
+describe('verdictLine', () => {
+  const m = (name: string, a: number, b: number, change: number | null, better: boolean | null): VerdictMetric =>
+    ({ name, a, b, change, better })
+
+  it('shows score values, relative cost and the label', () => {
+    expect(verdictLine({ label: 'tradeoff', metrics: [m('score', 0.83, 0.74, -0.108, false), m('cost', 0.01, 0.006, -0.4, true)] }))
+      .toEqual({ text: 'score 83% → 74% (-11%) · cost -40% → tradeoff', tone: 'mid' })
+  })
+  it('colors by label', () => {
+    expect(verdictLine({ label: 'improvement', metrics: [m('cost', 1, 0.5, -0.5, true)] }).tone).toBe('good')
+    expect(verdictLine({ label: 'regression', metrics: [m('cost', 1, 2, 1, false)] }).tone).toBe('bad')
+    expect(verdictLine({ label: 'tie', metrics: [m('cost', 1, 1, 0, null)] }).tone).toBe('')
+  })
+  it('marks changes under the threshold as equal', () => {
+    expect(verdictLine({ label: 'tie', metrics: [m('score', 0.8, 0.8, 0, null), m('cost', 1, 1.005, 0.005, null), m('errors', 0, 0, 0, null)] }).text)
+      .toBe('score 80% → 80% · cost = · errors = → tie')
+  })
+  it('shows error counts and a $0 cost side as values', () => {
+    expect(verdictLine({ label: 'regression', metrics: [m('cost', 0, 0.02, null, false), m('errors', 1, 3, 2, false)] }).text)
+      .toBe('cost $0 → $0.02 · errors 1 → 3 → regression')
   })
 })
 

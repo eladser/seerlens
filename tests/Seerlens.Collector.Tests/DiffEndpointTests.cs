@@ -84,8 +84,10 @@ public class DiffEndpointTests : IClassFixture<DiffEndpointTests.SeededFactory>
         var json = await _c.GetStringAsync("/api/diff?a=d-1&b=d-2");
         using var doc = JsonDocument.Parse(json);
         var root = doc.RootElement;
-        foreach (var k in new[] { "a", "b", "totalsA", "totalsB", "toolsA", "toolsB", "truncated", "steps" })
+        foreach (var k in new[] { "a", "b", "totalsA", "totalsB", "scoreA", "scoreB", "verdict", "toolsA", "toolsB", "truncated", "steps" })
             Assert.True(root.TryGetProperty(k, out _), k);
+        Assert.Equal(JsonValueKind.Null, root.GetProperty("scoreA").ValueKind);
+        Assert.Equal("tie", root.GetProperty("verdict").GetProperty("label").GetString());
         var step = root.GetProperty("steps")[0];
         foreach (var k in new[] { "status", "kind", "name", "a", "b", "changes", "params", "input", "output" })
             Assert.True(step.TryGetProperty(k, out _), k);
@@ -106,6 +108,22 @@ public class DiffEndpointTests : IClassFixture<DiffEndpointTests.SeededFactory>
         Assert.Equal(HttpStatusCode.OK, res.StatusCode);
         var d = await res.Content.ReadFromJsonAsync<DiffResponse>(Web);
         Assert.Equal("changed", Assert.Single(d!.Steps).Status);
+    }
+
+    [Fact]
+    public async Task Eval_refs_carry_scores_and_a_verdict()
+    {
+        using var doc = JsonDocument.Parse(await _c.GetStringAsync("/api/diff?a=eval:er-1:0&b=eval:er-2:0"));
+        var root = doc.RootElement;
+
+        Assert.Equal(0.5, root.GetProperty("scoreA").GetDouble());
+        Assert.Equal(0.5, root.GetProperty("scoreB").GetDouble());
+        var v = root.GetProperty("verdict");
+        Assert.Equal("tie", v.GetProperty("label").GetString());
+        var m = v.GetProperty("metrics")[0];
+        Assert.Equal("score", m.GetProperty("name").GetString());
+        foreach (var k in new[] { "a", "b", "change", "better" })
+            Assert.True(m.TryGetProperty(k, out _), k);
     }
 
     [Theory]

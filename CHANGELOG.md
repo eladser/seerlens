@@ -2,6 +2,10 @@
 
 Notable changes per release. Dates are in 2026.
 
+## Unreleased
+
+- The run diff has a verdict line above the totals, for example `score 83% → 74% (-11%) · cost -40% → tradeoff`. Two eval cases are compared on score and cost, any other pair of runs on cost and errors, and a change under 1% of A counts as no change. The label is `tie`, `improvement`, `regression` or `tradeoff`, and the line is colored to match. `/api/diff` returns it as `verdict` (the label, plus each metric's A, B, relative change and direction), with `scoreA` and `scoreB` set for eval case refs. `seerlens eval --baseline` prints the same line when the baseline has a cost; the exit code still comes from `--min`, `--tolerance` and `--max-cost-increase`.
+
 ## 1.7.2 - 12-02
 
 - Prices for the Gemini 4 models: `gemini-4-carbon`, `gemini-4-argon`, `gemini-4-neon` and `gemini-4-hydrogen`. Carbon and Argon went from $2 / $10 to $4 / $20 per million tokens on 2026-12-01, when their introductory rates ended, so spans from before that date keep the old price.

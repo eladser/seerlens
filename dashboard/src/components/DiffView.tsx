@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { ApiError, getDiff, getStepDiff, getStepRaw } from '../api'
 import {
-  cacheHit, counts, delta, deltaMoney, deltaMs, deltaPoints, pathMarks, pct, tokenText,
+  cacheHit, counts, delta, deltaMoney, deltaMs, deltaPoints, pathMarks, pct, tokenText, verdictLine,
   type Mark, type Tone,
 } from '../diff'
 import { ago, dur, money } from '../format'
@@ -50,6 +50,7 @@ export function DiffView({ a, b, onSwap, onClose }: Props) {
   const c = counts(d.steps)
   const shown = onlyChanges ? d.steps.filter(s => s.status !== 'same') : d.steps
   const firstChanged = d.steps.findIndex(s => s.status === 'changed')
+  const verdict = verdictLine(d.verdict)
 
   return (
     <div className="diff">
@@ -60,6 +61,7 @@ export function DiffView({ a, b, onSwap, onClose }: Props) {
         <button className="ghost-btn close" onClick={onClose}>Close</button>
       </header>
 
+      <p className={'verdict ' + (verdict.tone || 'muted')}>{verdict.text}</p>
       <Totals a={d.totalsA} b={d.totalsB} />
       <ToolPath d={d} />
 

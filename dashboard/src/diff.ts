@@ -1,5 +1,5 @@
 import { money } from './format'
-import type { DiffStep, Span, TraceSummary } from './types'
+import type { DiffStep, Span, TraceSummary, Verdict, VerdictMetric } from './types'
 
 const n = (v: number | null | undefined) => v ?? 0
 
@@ -57,7 +57,7 @@ export function hasLlmBelow(spans: Span[], span: Span): boolean {
   return false
 }
 
-export type Tone = 'good' | 'bad' | ''
+export type Tone = 'good' | 'bad' | 'mid' | ''
 type Delta = { text: string; tone: Tone }
 
 const sign = (d: number) => (d > 0 ? '+' : '-')
@@ -89,6 +89,22 @@ export function deltaPoints(a: number | null, b: number | null): string {
   if (a == null || b == null) return ''
   const d = Math.round((b - a) * 100)
   return d === 0 ? '=' : `${sign(d)}${Math.abs(d)} pts`
+}
+
+const VERDICT_TONE: Record<Verdict['label'], Tone> = { improvement: 'good', regression: 'bad', tradeoff: 'mid', tie: '' }
+
+function verdictPart(m: VerdictMetric): string {
+  const rel = m.better != null && m.change != null ? `${sign(m.change)}${Math.round(Math.abs(m.change) * 100)}%` : null
+  if (m.name === 'score') return `score ${pct(m.a)} → ${pct(m.b)}` + (rel ? ` (${rel})` : '')
+  if (m.better == null) return `${m.name} =`
+  if (m.name === 'errors') return `errors ${m.a} → ${m.b}`
+  // a $0 side has no relative change
+  return rel ? `${m.name} ${rel}` : `${m.name} ${money(m.a)} → ${money(m.b)}`
+}
+
+// "score 83% → 74% (-11%) · cost -40% → tradeoff"
+export function verdictLine(v: Verdict): Delta {
+  return { text: v.metrics.map(verdictPart).join(' · ') + ' → ' + v.label, tone: VERDICT_TONE[v.label] }
 }
 
 export type Mark = { name: string; status: 'same' | 'removed' | 'added' }

@@ -53,6 +53,10 @@ public record TraceDetail(TraceSummary Trace, IReadOnlyList<SpanRow> Spans)
     // so the diff takes them as they are instead of sorting and grouping by start time.
     [System.Text.Json.Serialization.JsonIgnore]
     public bool InOrder { get; init; }
+
+    // the stored score when this trace is an eval case
+    [System.Text.Json.Serialization.JsonIgnore]
+    public double? Score { get; init; }
 }
 
 public record SpanRow(
