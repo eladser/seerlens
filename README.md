@@ -93,7 +93,7 @@ export OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:5005
 export RUST_LOG=goose::state_machine=debug
 ```
 
-Without the `RUST_LOG` line Goose sends one model call per session and no tool calls.
+Goose sends its tool calls, and every model call, at that `RUST_LOG` level.
 
 Each prompt is one trace named `goose`, with the model calls (tokens and cost) and the tool calls, failed ones marked, under the Goose session id.
 
