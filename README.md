@@ -68,6 +68,10 @@ Or put the same keys under `"env"` in `~/.claude/settings.json` to trace every s
 
 Each prompt is one trace: the model calls with tokens and cost, and every tool call with its input and output. Pick two runs and diff them to see where the cost went. Prompts in one interactive session share a session id; click it in the trace list to show only that session, or diff two whole sessions with `session:{id}` as the run. Prompts and tool output are stored in your local SQLite file.
 
+Code edits that no test or build ran after are flagged. When Claude edits code files after its last test, build, type check or lint command, or runs none at all, the trace shows those files and the last check, and its row in the list gets an "unchecked" badge. Asked three times to fix a wrong VAT rate in a small repo, Claude Haiku edited the file and stopped each time with `npm test` never run. With "Run `npm test` after you change any code" in the repo's CLAUDE.md, it ran the tests.
+
+![A Claude Code edit with no test run after it](https://raw.githubusercontent.com/eladser/seerlens/main/docs/img/unchecked-edits.png)
+
 Model input and output text only comes with Claude Code's detailed mode (`ENABLE_BETA_TRACING_DETAILED=1` and `BETA_TRACING_ENDPOINT=http://localhost:5005`). It's meant for debugging: it adds the full system prompt to every call.
 
 ### OpenCode
@@ -245,6 +249,7 @@ builder.Services.AddChatClient(/* ... */).Use(c => c.UseSeerlens());
 
 A run is a trace, or one case of a stored eval run. A diff lines up the steps of two runs (model calls, tool calls, MCP calls) and shows:
 
+- a verdict line, such as `cost +4% · errors = · unchecked 1 → 0 → tradeoff`: what changed in each metric, and whether B came out better (`improvement`), worse (`regression`), mixed (`tradeoff`) or the same (`tie`). Eval cases are judged on score and cost, other runs on cost and errors, plus unchecked edits when either run has some. A change under 1% counts as none
 - totals side by side with the change: cost, latency, input, output, cached and reasoning tokens, cache hit rate, steps, tool calls, errors, models
 - the tool path, with calls that were added or dropped
 - per step, whether the model, request parameters, finish reason, input, output or error changed, plus token, cost and latency deltas
@@ -260,7 +265,7 @@ A diff has its own URL, `http://localhost:5005/diff?a=<trace id>&b=<trace id>`, 
 curl "http://localhost:5005/api/diff?a=<trace id>&b=<trace id>"
 ```
 
-![Run diff](https://raw.githubusercontent.com/eladser/seerlens/main/docs/img/run-diff.png)
+![Run diff with its verdict line](https://raw.githubusercontent.com/eladser/seerlens/main/docs/img/verdict.png)
 
 ## What it really costs
 
